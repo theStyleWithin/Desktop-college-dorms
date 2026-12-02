@@ -2025,6 +2025,9 @@ try:
     d.execute_script("const s=document.querySelector('[data-testid=fold-emoji]'); if (s && !s.open) s.querySelector('summary').click()"); time.sleep(0.8)
     d.execute_script("document.querySelector('[data-testid=emoji-gg-open]').click()"); time.sleep(2.5)
     check("Browse emoji.gg opens a window with the pictures, who made them, and a notice that they belong to their creators", d.execute_script("return document.querySelectorAll('[data-testid=gg-grid] [data-gg-id]').length") == 3 and "belong to their creators" in d.execute_script("return document.querySelector('[data-testid=gg-notice]').textContent"))
+    for _ in range(40):
+        if d.execute_script("const g=[...document.querySelectorAll('[data-testid=gg-grid] img')]; return g.length>=1 && g.every(i => i.complete && i.naturalWidth > 0)"): break
+        time.sleep(0.5)
     check("the previews are really shown", d.execute_script("return [...document.querySelectorAll('[data-testid=gg-grid] img')].length >= 1 && [...document.querySelectorAll('[data-testid=gg-grid] img')].every(i => i.complete && i.naturalWidth > 0)"))
     d.execute_script("document.querySelector('[data-gg-title=\"Blue Moon\"]').click()"); time.sleep(0.4)
     check("choosing one shows its creator and the Save buttons", d.execute_script("const p=document.querySelector('[data-testid=gg-pick]');return !!p && p.textContent.includes('by Di') && !!p.querySelector('[data-testid=gg-save-emoji]') && !!p.querySelector('[data-testid=gg-save-sticker]')"))
