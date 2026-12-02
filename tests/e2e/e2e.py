@@ -1503,7 +1503,7 @@ try:
     check("the one being worn is marked, and there is a way to change back", d.execute_script("return document.querySelector('[data-pick-transform=\"Tiny Dragon\"]').classList.contains('on') && !!document.querySelector('[data-testid=transform-revert]')"))
     set_value("[data-testid=transform-custom]", "a grumpy old wizard with a long beard"); time.sleep(0.2)
     d.execute_script("document.querySelector('[data-testid=transform-custom-apply]').click()"); time.sleep(1.0)
-    check("a new description can be typed in the list instead", [w["name"] for w in invoke("chat_transforms", {"chatId": tc_["id"]})] == ["a grumpy old wizard with"])
+    check("a new description can be typed in the list instead", [w["name"] for w in invoke("chat_transforms", {"chatId": tc_["id"]})] == ["a grumpy old wizard"])
     d.execute_script("document.querySelector('[data-testid=transform-button]').click()"); time.sleep(0.6)
     d.execute_script("document.querySelector('[data-testid=transform-revert]').click()"); time.sleep(1.0)
     check("Change back in the list changes them back", invoke("chat_transforms", {"chatId": tc_["id"]}) == [] and d.execute_script("return !document.querySelector('[data-testid=worn-bar]')"))
