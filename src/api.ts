@@ -342,6 +342,7 @@ export const api = {
   deleteTransform: (id: string) => invoke<void>("delete_transform", { id }),
   chatTransforms: (chatId: number) => invoke<ChatTransform[]>("chat_transforms", { chatId }),
   clearChatTransform: (chatId: number, characterId: string) => invoke<boolean>("clear_chat_transform", { chatId, characterId }),
+  wearTransform: (chatId: number, characterId: string, transformId: string | null, description: string | null) => invoke<{ message: string; changed: boolean }>("wear_transform", { chatId, characterId, transformId, description }),
   transformCommand: (chatId: number, text: string) => invoke<{ message: string; changed: boolean }>("transform_command", { chatId, text }),
   setTransformPicture: async (id: string, file: File) => bin("set_transform_picture", new Uint8Array(await file.arrayBuffer()), { "x-transform-id": id, "x-file-name": enc(file.name) }) as Promise<Transform>,
   clearTransformPicture: (id: string) => invoke<Transform>("clear_transform_picture", { id }),

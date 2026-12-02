@@ -267,6 +267,7 @@ pub fn run() {
             transform::chat_transforms,
             transform::clear_chat_transform,
             transform::transform_command,
+            transform::wear_transform,
             transform::save_transform,
             transform::delete_transform,
             transform::set_transform_picture,

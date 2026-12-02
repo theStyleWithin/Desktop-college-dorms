@@ -19,6 +19,7 @@ import { useTextScale, setTextScaleAnchored, TEXT_SCALE_MAX, TEXT_SCALE_MIN } fr
 import { TagChip, Wreathed, useAway, useCharDeco } from "../lib/deco";
 import { availableEmoji, renderRich, resolverFor, useEmoji, type Resolve } from "../lib/emoji";
 import EmojiPicker from "../components/EmojiPicker";
+import TransformPicker from "../components/TransformPicker";
 import { hideDirectives, roomBackground, roomScene, kindLabel, nearbyRooms, roomExits, pathName } from "../lib/rooms";
 import { makeWardrobe } from "../components/WardrobePanel";
 import type { Speech } from "../components/SpeechBubble";
@@ -554,6 +555,7 @@ export default function ChatPage({ initialChatId }: { initialChatId?: number }) 
                   onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }}
                 />
                 <EmojiPicker items={availableEmoji(allEmoji, room?.id)} disabled={busy} onEmoji={(n) => setText((x) => `${x}${x && !/\s$/.test(x) ? " " : ""}:${n}: `)} onSticker={(n) => void sendText(`[sticker: ${n}]`)} />
+                <TransformPicker chatId={chat.id} members={members} worn={worn} disabled={busy} onChanged={loadWorn} onManage={() => go({ page: "transform" })} />
                 <MicButton disabled={busy} onText={heard} onListening={setListening} />
                 {busy ? <button className="btn danger" onClick={stop}>■ Stop</button> : <button className="btn primary" onClick={send} disabled={!text.trim() && chat.kind === "dm"}>Send</button>}
               </div>

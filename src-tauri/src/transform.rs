@@ -214,6 +214,30 @@ pub fn clear_chat_transform(state: State<'_, Shared>, chat_id: i64, character_id
     db::clear_chat_transform(&db, chat_id, &character_id).map_err(e)
 }
 
+/// The button's way of doing the same as `/transform`: a saved Transform (by its id) or a description, put on one character of this chat.
+#[tauri::command]
+pub fn wear_transform(state: State<'_, Shared>, chat_id: i64, character_id: String, transform_id: Option<String>, description: Option<String>) -> R<CommandOut> {
+    let o = owner(&state)?;
+    let db = state.db.lock().unwrap();
+    let chat = db::get_chat(&db, chat_id, &o).map_err(e)?.ok_or("Chat not found.")?;
+    if !chat.character_ids.contains(&character_id) { return Err("That character isn't in this chat.".into()); }
+    let who = db::get_character(&db, &character_id, &o).map_err(e)?.map(|c| c.card.name).ok_or("Character not found.")?;
+    let t = match (transform_id.as_deref().filter(|i| !i.is_empty()), description.as_deref()) {
+        (Some(id), _) => {
+            let t = db::get_transform(&db, id, &o).map_err(e)?.ok_or("That Transform isn't in your library any more.")?;
+            db::ChatTransform { character_id: character_id.clone(), name: t.name, description: t.description, mode: t.mode, transform_id: t.id }
+        }
+        (None, Some(text)) => {
+            let description = clean_description(text).ok_or("Say what they turn into.")?;
+            let name = clean_name(&description.split_whitespace().take(4).collect::<Vec<_>>().join(" ")).unwrap_or_else(|| "Something new".into());
+            db::ChatTransform { character_id: character_id.clone(), name, description, mode: "blend".into(), transform_id: String::new() }
+        }
+        (None, None) => return Err("Pick a Transform, or describe one.".into()),
+    };
+    db::set_chat_transform(&db, chat_id, &t).map_err(e)?;
+    Ok(CommandOut { message: format!("{who} is now {}.", t.name), changed: true })
+}
+
 /// Puts a Transform on someone in a chat, or takes it off again: `text` is what followed `/transform`, i.e. "<character> <saved Transform's name, or a description>"
 /// or "<character> off". Nothing is sent to the model, and nothing changes on the saved character.
 #[tauri::command]
