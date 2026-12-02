@@ -1440,6 +1440,8 @@ try:
     check("a picture can be added (what it is comes from its bytes)", pic_t_["picture"].startswith("media/transform-") and pic_t_["picture"].endswith(".gif") and os.path.isfile(pic_t_["picture_path"]), str(pic_t_)[:200])
     check("only a picture is accepted, and only for a Transform that exists", "PNG, JPG" in (inv_err_file("set_transform_picture", os.path.join(FIX, "loose.json"), {"x-transform-id": t1_["id"], "x-file-name": "x.json"}) or "") and "Save the Transform first" in (inv_err_file("set_transform_picture", os.path.join(FIX, "avatar.gif"), {"x-transform-id": "nope", "x-file-name": "x.gif"}) or ""))
     tprov_ = invoke("get_settings")
+    def set_provider(**kw):
+        st_ = invoke("get_settings"); st_.update(kw); invoke("save_settings", {"settings": st_})
     set_provider(provider="openai", openai_base_url="http://127.0.0.1:18999/v1", openai_model="fake-model")
     seen["pieces"] = ["Arr, ", "matey!"]
     tt_ = invoke("transform_test", {"transform": {"id": "", "name": "Pirate Captain", "description": "A loud pirate who loves rum.", "mode": "blend"}, "messages": [{"role": "user", "text": "Who are you?", "attached": 0, "images": []}]})
