@@ -1,12 +1,21 @@
 import { Fragment, useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { api, emojiUrl, type EmojiItem } from "../api";
+import { api, emojiUrl, type EmojiFolder, type EmojiItem } from "../api";
 
 /** Custom emoji and stickers, shared by every part of the app that shows or sends them. */
 let items: EmojiItem[] = [];
 let version = 0, loaded = false;
 const subs = new Set<() => void>();
 const emit = () => { version++; subs.forEach((f) => f()); };
-export async function reloadEmoji() { try { items = await api.listEmoji(); loaded = true; emit(); } catch { /* none shown */ } }
+let folders: EmojiFolder[] = [];
+export async function reloadEmoji() {
+  try { const [i, f] = await Promise.all([api.listEmoji(), api.listEmojiFolders()]); items = i; folders = f; loaded = true; emit(); } catch { /* none shown */ }
+}
+/** The library's folders (kept in step with the emoji by `reloadEmoji`). */
+export function useEmojiFolders(): EmojiFolder[] {
+  useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => version);
+  useEffect(() => { if (!loaded) void reloadEmoji(); }, []);
+  return folders;
+}
 export function useEmoji(): EmojiItem[] {
   useSyncExternalStore((f) => { subs.add(f); return () => { subs.delete(f); }; }, () => version);
   useEffect(() => { if (!loaded) void reloadEmoji(); }, []);

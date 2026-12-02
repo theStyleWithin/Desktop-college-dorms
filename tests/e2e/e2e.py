@@ -1933,15 +1933,15 @@ try:
     check("choosing a sticker sends it, and it shows as a picture", any(m["role"] == "user" and "[sticker: shrug]" in m["swipes"][0] for m in invoke("list_messages", {"chatId": echat_["id"]})) and d.execute_script("return !!document.querySelector('.msg.user img.sticker[data-sticker=shrug]')"))
     nav("Settings"); d.execute_script("[...document.querySelectorAll('.tab')].find(b=>b.textContent==='Customization').click()"); time.sleep(0.6)
     d.execute_script("document.querySelector('[data-testid=fold-emoji] summary').click()"); time.sleep(0.8)
-    check("Customization has an Emoji & stickers section with a card for each", d.execute_script("return document.querySelectorAll('[data-testid=emoji-tab] [data-emoji-row]').length") == len(invoke("list_emoji")))
+    check("Customization has an Emoji & stickers section with a card for each", d.execute_script("return document.querySelectorAll('[data-testid=emoji-tab] [data-emoji-tile]').length") == len(invoke("list_emoji")))
     old_ctx = invoke("get_settings")["context_tokens"]
     d.execute_script("const i=document.querySelector('[aria-label=\\'Context size\\'], .card input[type=number]');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,'3072');i.dispatchEvent(new Event('input',{bubbles:true}))"); time.sleep(1.6)
     check("a Chat setting saves by itself, without the Save button", invoke("get_settings")["context_tokens"] == 3072 and not d.execute_script("return !![...document.querySelectorAll('button')].find(b=>b.textContent==='Save settings'&&!b.disabled)"), str(invoke("get_settings")["context_tokens"]))
     st_ = invoke("get_settings"); st_["context_tokens"] = old_ctx; invoke("save_settings", {"settings": st_})
-    inp_ = d.find_element(By.CSS_SELECTOR, "[data-testid=emoji-file-emoji]"); d.execute_script("arguments[0].hidden=false;arguments[0].style.display='block';", inp_)
+    inp_ = d.find_element(By.CSS_SELECTOR, "[data-testid=emoji-file]"); d.execute_script("arguments[0].hidden=false;arguments[0].style.display='block';", inp_)
     n_before_ = len(invoke("list_emoji")); inp_.send_keys(mk_png("from-ui.png", (5, 200, 200))); time.sleep(2.0)
     check("emoji can be added from the tab", len(invoke("list_emoji")) == n_before_ + 1 and any(x["name"] == "from_ui" for x in invoke("list_emoji")))
-    set_value("[data-testid=emoji-link-emoji-input]", "http://127.0.0.1:18997/cat.png"); d.execute_script("document.querySelector('[data-testid=emoji-link-emoji-use]').click()"); time.sleep(3.0)
+    set_value("[data-testid=emoji-link-input]", "http://127.0.0.1:18997/cat.png"); d.execute_script("document.querySelector('[data-testid=emoji-link-use]').click()"); time.sleep(3.0)
     cat_ = [x for x in invoke("list_emoji") if x["name"] == "cat" and x["kind"] == "emoji"]
     check("an emoji can be copied from a picture link (it is converted like an upload)", len(cat_) == 1 and os.path.isfile(cat_[0]["path"]))
     for x_ in cat_: invoke("delete_emoji", {"id": x_["id"]})
@@ -1952,6 +1952,48 @@ try:
     gone_ = em1["path"]
     invoke("delete_emoji", {"id": em1["id"]})
     check("deleting an emoji removes its picture too", not os.path.exists(gone_) and all(x["id"] != em1["id"] for x in invoke("list_emoji")))
+    # the library: folders, tags, order, and what the characters know about
+    mk_ = lambda nm, rgb: invoke_file("add_emoji", mk_png(nm + ".png", rgb), {"x-kind": "emoji", "x-name": nm, "x-meaning": "", "x-room-id": "", "x-file-name": nm + ".png"})
+    la_, lb_, lc_ = mk_("lib_a", (200, 10, 10)), mk_("lib_b", (10, 200, 10)), mk_("lib_c", (10, 10, 200))
+    check("new ones are put at the end of the library", la_["pos"] < lb_["pos"] < lc_["pos"] and la_["folder_id"] is None and la_["tags"] == [], str((la_["pos"], lb_["pos"], lc_["pos"])))
+    fa_ = invoke("create_emoji_folder", {"name": "  Reactions ", "parentId": None})
+    fb_ = invoke("create_emoji_folder", {"name": "Cats", "parentId": fa_["id"]})
+    check("a folder can be made, and a folder can hold a folder", fa_["name"] == "Reactions" and fa_["parent_id"] is None and fb_["parent_id"] == fa_["id"])
+    check("a folder needs a name, and two in the same place can't share one", "name" in (inv_err("create_emoji_folder", {"name": "  ", "parentId": None}) or "") and "already" in (inv_err("create_emoji_folder", {"name": "reactions", "parentId": None}) or ""))
+    check("a folder can't go inside itself or inside a folder of its own", "inside itself" in (inv_err("update_emoji_folder", {"id": fa_["id"], "name": "Reactions", "parentId": fb_["id"]}) or "") and "inside itself" in (inv_err("update_emoji_folder", {"id": fa_["id"], "name": "Reactions", "parentId": fa_["id"]}) or ""))
+    invoke("move_emoji", {"ids": [la_["id"], lb_["id"]], "folderId": fa_["id"]}); invoke("move_emoji", {"ids": [lc_["id"]], "folderId": fb_["id"]})
+    got_ = {x["name"]: x for x in invoke("list_emoji")}
+    check("emoji can be moved into folders, and into folders inside folders", got_["lib_a"]["folder_id"] == fa_["id"] and got_["lib_b"]["folder_id"] == fa_["id"] and got_["lib_c"]["folder_id"] == fb_["id"])
+    check("moving to a folder that doesn't exist is refused", "doesn't exist" in (inv_err("move_emoji", {"ids": [la_["id"]], "folderId": "nope"}) or ""))
+    t_ = invoke("update_emoji", {"id": la_["id"], "name": "lib_a", "meaning": "", "roomId": None, "tags": ["  Cute ", "cute", "Blue Cat", "x" * 40], "aiHidden": True})
+    check("tags are cleaned (lowercase, no repeats, short) and hiding from the characters is saved", t_["tags"] == ["cute", "blue-cat", "x" * 24] and t_["ai_hidden"] is True, str(t_["tags"]))
+    reorder_ = [lb_["id"], la_["id"]]; invoke("reorder_emoji", {"ids": reorder_})
+    order_ = [x["id"] for x in invoke("list_emoji") if x["id"] in reorder_]
+    check("the library can be put in a new order (only the ones listed change places)", order_ == reorder_ and [x["id"] for x in invoke("list_emoji") if x["id"] == lc_["id"]] == [lc_["id"]])
+    reload_ui(); nav("Settings"); d.execute_script("[...document.querySelectorAll('.tab')].find(b=>b.textContent==='Customization').click()"); time.sleep(0.6)
+    d.execute_script("const s=document.querySelector('[data-testid=fold-emoji]'); if (s && !s.open) s.querySelector('summary').click()"); time.sleep(0.8)
+    check("the library shows its folders as cards, and the top level's own pictures", d.execute_script("return !!document.querySelector('[data-folder-name=Reactions]')") and d.execute_script("return !document.querySelector('[data-emoji-tile=lib_a]')"))
+    d.execute_script("document.querySelector('[data-folder-name=Reactions] [data-testid=emoji-folder-open]').click()"); time.sleep(0.5)
+    check("opening a folder shows what is in it, its own folders, and a path back", d.execute_script("return !!document.querySelector('[data-emoji-tile=lib_a]') && !!document.querySelector('[data-emoji-tile=lib_b]') && !!document.querySelector('[data-folder-name=Cats]') && !document.querySelector('[data-emoji-tile=lib_c]') && document.querySelector('[data-testid=emoji-crumbs]').textContent.includes('Reactions')"))
+    check("pictures show in the order that was set", d.execute_script("return [...document.querySelectorAll('[data-testid=emoji-grid] [data-emoji-tile]')].map(x=>x.dataset.emojiTile).join()") == "lib_b,lib_a")
+    d.execute_script("""const g=document.querySelectorAll('[data-testid=emoji-grid] [data-emoji-tile]'); const dt=new DataTransfer();
+      const fire=(el,t)=>el.dispatchEvent(new DragEvent(t,{bubbles:true,cancelable:true,dataTransfer:dt}));
+      fire(g[1],'dragstart');fire(g[0],'dragover');fire(g[0],'drop');fire(g[1],'dragend');"""); time.sleep(1.0)
+    check("dragging a picture onto another puts it there, and the order is saved", d.execute_script("return [...document.querySelectorAll('[data-testid=emoji-grid] [data-emoji-tile]')].map(x=>x.dataset.emojiTile).join()") == "lib_a,lib_b" and [x["name"] for x in invoke("list_emoji") if x["name"] in ("lib_a", "lib_b")] == ["lib_a", "lib_b"])
+    d.execute_script("""const t=document.querySelector('[data-emoji-tile=lib_b]'); const f=document.querySelector('[data-folder-name=Cats]'); const dt=new DataTransfer();
+      const fire=(el,ty)=>el.dispatchEvent(new DragEvent(ty,{bubbles:true,cancelable:true,dataTransfer:dt}));
+      fire(t,'dragstart');fire(f,'dragover');fire(f,'drop');fire(t,'dragend');"""); time.sleep(1.0)
+    check("dragging a picture onto a folder files it there", {x["name"]: x["folder_id"] for x in invoke("list_emoji")}["lib_b"] == fb_["id"])
+    d.execute_script("document.querySelector('[data-emoji-tile=lib_a]').click()"); time.sleep(0.4)
+    check("a picture's details show its tags, and the characters switch", d.execute_script("return !!document.querySelector('[data-testid=emoji-detail] [data-tag=cute]') && document.querySelector('[data-testid=detail-ai]').checked === false"))
+    set_value("[data-testid=emoji-search]", "blue-cat"); time.sleep(0.5)
+    check("searching finds a picture by its tag, from any folder", d.execute_script("return [...document.querySelectorAll('[data-testid=emoji-grid] [data-emoji-tile]')].map(x=>x.dataset.emojiTile).join()") == "lib_a")
+    set_value("[data-testid=emoji-search]", ""); time.sleep(0.3)
+    d.execute_script("document.querySelector('[data-crumb=top]').click()"); time.sleep(0.4)
+    d.execute_script("window.confirm=()=>true; document.querySelector('[data-folder-name=Reactions] [data-testid=folder-delete]').click()"); time.sleep(1.0)
+    after_ = {x["name"]: x["folder_id"] for x in invoke("list_emoji")}
+    check("taking a folder away moves what was in it up (nothing is deleted)", after_["lib_a"] is None and after_["lib_b"] == fb_["id"] and {f["id"]: f["parent_id"] for f in invoke("list_emoji_folders")}.get(fb_["id"]) is None and all(f["id"] != fa_["id"] for f in invoke("list_emoji_folders")))
+    for f_ in invoke("list_emoji_folders"): invoke("delete_emoji_folder", {"id": f_["id"]})
     for x_ in invoke("list_emoji"): invoke("delete_emoji", {"id": x_["id"]})
     set_provider(provider=st0["provider"], openai_base_url=st0["openai_base_url"], openai_model=st0["openai_model"])
 

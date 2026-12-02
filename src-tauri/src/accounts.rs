@@ -534,6 +534,9 @@ struct Data {
     /// Custom emoji and stickers (pictures travel in the archive's media folder).
     #[serde(default)]
     emoji: Vec<db::EmojiItem>,
+    /// The folders of the emoji and sticker library (the items say which one they are in).
+    #[serde(default)]
+    emoji_folders: Vec<db::EmojiFolder>,
     /// Folders for lorebooks and playbooks, and what is in them.
     #[serde(default)]
     shelf_folders: Vec<crate::shelf::ShelfFolder>,
@@ -766,6 +769,7 @@ pub(crate) fn build_export(st: &AppState, o: &Owner) -> R<(Vec<u8>, ExportInfo, 
         c.gallery = keep;
     }
     // the emoji and stickers travel with their pictures
+    let emoji_folders = db::list_emoji_folders(&st.db.lock().unwrap(), o).map_err(e)?;
     let mut emoji = emoji;
     {
         let mut keep = Vec::new();
@@ -915,7 +919,7 @@ pub(crate) fn build_export(st: &AppState, o: &Owner) -> R<(Vec<u8>, ExportInfo, 
     };
     let deco_custom = db::list_custom_deco(&st.db.lock().unwrap(), o).map_err(e)?;
     let gallery_comments = db::all_gallery_comments(&st.db.lock().unwrap(), o).map_err(e)?;
-    let data = Data { gallery_comments, deco_custom, settings: exported_settings, characters: media_chars, dorms, chats, messages, rooms, mechanics, chat_mechanics, notes, folders, lorebooks, personas, decor, prompts, char_deco, emoji, worlds, playbooks, chat_playbooks, shelf_folders, shelf_items, profile_avatar };
+    let data = Data { gallery_comments, deco_custom, settings: exported_settings, characters: media_chars, dorms, chats, messages, rooms, mechanics, chat_mechanics, notes, folders, lorebooks, personas, decor, prompts, char_deco, emoji, emoji_folders, worlds, playbooks, chat_playbooks, shelf_folders, shelf_items, profile_avatar };
     zip.start_file("manifest.json", deflated).map_err(e)?;
     zip.write_all(&serde_json::to_vec_pretty(&manifest).map_err(e)?).map_err(e)?;
     zip.start_file("data.json", deflated).map_err(e)?;
@@ -1515,6 +1519,14 @@ fn perform_import(st: &AppState, parsed: Parsed, handle: String, display: String
         }
         // custom emoji and stickers: pictures only, fresh names, valid names, within the limits; a room that didn't come along means "everywhere"
         {
+            // the library's folders first (fresh ids, the same shape), so that the items can be put back in them
+            let mut folder_map: HashMap<String, String> = HashMap::new();
+            for f in parsed.data.emoji_folders.iter().take(db::MAX_EMOJI_FOLDERS) { folder_map.insert(f.id.clone(), uid()); }
+            for f in parsed.data.emoji_folders.iter().take(db::MAX_EMOJI_FOLDERS) {
+                let Some(name) = crate::emoji::clean_folder_name(&f.name) else { continue };
+                let parent = f.parent_id.as_ref().and_then(|p| folder_map.get(p).cloned());
+                db::save_emoji_folder(&db, &db::EmojiFolder { id: folder_map[&f.id].clone(), parent_id: parent, name, pos: f.pos, created_at: db::now() }, &o).map_err(e)?;
+            }
             let (mut n_emoji, mut n_stickers) = (0usize, 0usize);
             for (k, it) in parsed.data.emoji.iter().enumerate() {
                 let (kind, cap, count) = if it.kind == "sticker" { ("sticker", db::MAX_STICKERS, &mut n_stickers) } else { ("emoji", db::MAX_EMOJI, &mut n_emoji) };
@@ -1530,7 +1542,8 @@ fn perform_import(st: &AppState, parsed: Parsed, handle: String, display: String
                 let abs = st.data_dir.join(&rel);
                 std::fs::write(&abs, bytes).map_err(e)?;
                 written.push(abs);
-                db::save_emoji(&db, &db::EmojiItem { id, kind: kind.into(), name, meaning: it.meaning.chars().filter(|c| !c.is_control()).take(80).collect(), file: rel, room_id, created_at: db::now() + k as i64 }, &o).map_err(e)?;
+                db::save_emoji(&db, &db::EmojiItem { id, kind: kind.into(), name, meaning: it.meaning.chars().filter(|c| !c.is_control()).take(80).collect(), file: rel, room_id, created_at: db::now() + k as i64,
+                    folder_id: it.folder_id.as_ref().and_then(|f| folder_map.get(f).cloned()), pos: it.pos, tags: crate::emoji::clean_tags(&it.tags), ai_hidden: it.ai_hidden, credit: crate::emoji::clean_credit(&it.credit) }, &o).map_err(e)?;
                 *count += 1;
             }
         }
