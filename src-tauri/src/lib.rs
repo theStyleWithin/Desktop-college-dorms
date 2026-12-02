@@ -17,6 +17,7 @@ mod starters;
 mod steam;
 mod tokenator;
 mod transfer;
+mod transform;
 mod tray;
 mod deco;
 mod emoji;
@@ -263,6 +264,16 @@ pub fn run() {
             viewfolders::add_view_folder,
             viewfolders::remove_view_folder,
             viewfolders::scan_view_folder,
+            transform::list_transforms,
+            transform::chat_transforms,
+            transform::clear_chat_transform,
+            transform::transform_command,
+            transform::wear_transform,
+            transform::save_transform,
+            transform::delete_transform,
+            transform::set_transform_picture,
+            transform::clear_transform_picture,
+            transform::transform_test,
             viewfolders::relocate_view_folder,
             viewfolders::view_thumb,
             picchat::gallery_chat,

@@ -8,6 +8,7 @@ export type Route =
   | { page: "rooms"; edit?: number | "new"; /** the world a new room is made in, or the world being looked at */ world?: number | null }
   | { page: "notes" }
   | { page: "tokenator" }
+  | { page: "transform" }
   | { page: "decor" }
   | { page: "lorebooks" }
   | { page: "playbooks"; edit?: string | "new" }

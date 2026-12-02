@@ -29,6 +29,7 @@ import TokenatorChat from "./pages/TokenatorChat";
 import Editor from "./pages/Editor";
 import ChatPage from "./pages/Chat";
 import SettingsPage from "./pages/Settings";
+import TransformPage from "./pages/TransformPage";
 import { errText } from "./lib/util";
 
 const DEFAULTS: Settings = {
@@ -46,6 +47,7 @@ const NAV_KEY = "dorms.nav.order";
 const NAV_DRAG = "application/x-dorms-nav";
 const NAV: { page: Route["page"]; label: string; icon: string }[] = [
   { page: "tokenator", label: "Tokenator", icon: "✂️" },
+  { page: "transform", label: "Transform", icon: "🦋" },
   { page: "home", label: "Home", icon: "🏠" },
   { page: "library", label: "Characters", icon: "🧑‍🎤" },
   { page: "gallery", label: "Gallery", icon: "🖼️" },
@@ -61,7 +63,7 @@ const NAV: { page: Route["page"]; label: string; icon: string }[] = [
 /** Pages added in a later version that show at the TOP for people who already have an order of their own, so they are noticed. They are ordinary items from then on: drag one and the new place is remembered. */
 const NEW_AT_TOP: Route["page"][] = ["tokenator"];
 /** Pages added later that go right after a page people already have, so they are found next to the thing they belong with (the Gallery sits after Characters). */
-const NEW_AFTER: Partial<Record<Route["page"], Route["page"]>> = { gallery: "library" };
+const NEW_AFTER: Partial<Record<Route["page"], Route["page"]>> = { gallery: "library", transform: "tokenator" };
 
 /** The side bar's order as the user left it (this device): unknown or missing pages are dealt with, so a new page just appears at the end (or at the top, for the ones in `NEW_AT_TOP`). */
 function loadNavOrder(): Route["page"][] {
@@ -328,6 +330,7 @@ function Shell({ session, setSession, onHidden }: { session: SessionState; setSe
               {route.page === "gallery" && <Gallery />}
               {route.page === "notes" && <Notes />}
               {route.page === "tokenator" && <TokenatorChat />}
+              {route.page === "transform" && <TransformPage />}
               {route.page === "decor" && <Decor />}
               {route.page === "playbooks" && <Playbooks key={String(route.edit ?? "list")} edit={route.edit} />}
               {route.page === "lorebooks" && <Lorebooks />}
