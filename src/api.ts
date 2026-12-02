@@ -287,6 +287,9 @@ export interface EmojiItem {
   /** where it came from and who made it, when known */ credit?: string;
   /** where the picture is */ path: string;
 }
+/** One picture in emoji.gg's public list (seen through the app, never by the page itself). */
+export interface GgItem { id: number; title: string; slug: string; by: string; category: number; animated: boolean; faves: number; saved: boolean }
+export interface GgSearch { items: GgItem[]; total: number; page: number; pages: number; categories: { id: number; name: string; count: number }[]; fetched_at: number; site: string }
 /** A folder in the emoji and sticker library (folders can hold folders). */
 export interface EmojiFolder { id: string; parent_id: string | null; name: string; pos: number; created_at: number }
 /** Playbooks: the events system. Variables hold the story's state, rules change it before and after each reply, and lorebook entries can be made available by it. */
@@ -500,6 +503,9 @@ export const api = {
       "x-folder-id": extra.folderId ?? "", "x-tags": enc((extra.tags ?? []).join(",")), "x-credit": enc(extra.credit ?? "") });
   },
   updateEmoji: (id: string, name: string, meaning: string, roomId: number | null, more: { tags?: string[]; aiHidden?: boolean } = {}) => invoke<EmojiItem>("update_emoji", { id, name, meaning, roomId, tags: more.tags ?? null, aiHidden: more.aiHidden ?? null }),
+  emojiggSearch: (p: { query: string; category: number | null; animated: boolean | null; adult: boolean; sort: string; page: number; refresh: boolean }) => invoke<GgSearch>("emojigg_search", p),
+  emojiggThumb: (id: number) => invoke<string>("emojigg_thumb", { id }),
+  emojiggSave: (id: number, kind: "emoji" | "sticker", folderId: string | null, roomId: number | null) => invoke<EmojiItem>("emojigg_save", { id, kind, folderId, roomId }),
   moveEmoji: (ids: string[], folderId: string | null) => invoke<void>("move_emoji", { ids, folderId }),
   reorderEmoji: (ids: string[]) => invoke<void>("reorder_emoji", { ids }),
   listEmojiFolders: () => invoke<EmojiFolder[]>("list_emoji_folders"),

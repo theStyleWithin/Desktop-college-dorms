@@ -953,3 +953,13 @@ html[data-deco-paused] *, html[data-deco-paused] *::before, html[data-deco-pause
 .emoji-tile-badge { position: absolute; right: 4px; top: 2px; font-size: .8rem; }
 .emoji-detail { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: start; margin-top: 12px; }
 .emoji-bulk { margin: 8px 0; }
+/* browsing emoji.gg */
+.gg { display: grid; gap: 10px; }
+.gg-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; max-height: 46vh; overflow: auto; padding: 2px; }
+.gg-tile { position: relative; display: grid; justify-items: center; gap: 4px; padding: 8px 4px; border: 2px solid transparent; border-radius: 10px; background: var(--panel2); color: inherit; cursor: pointer; font: inherit; }
+.gg-tile.on { border-color: var(--accent); }
+.gg-tile.saved { opacity: .75; }
+.gg-thumb { display: grid; place-items: center; width: 64px; height: 64px; }
+.gg-thumb img { max-width: 64px; max-height: 64px; object-fit: contain; }
+.gg-name { max-width: 100%; font-size: .7rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.gg-saved { position: absolute; right: 4px; top: 2px; color: var(--accent); font-weight: 700; }
