@@ -78,7 +78,7 @@ open(os.path.join(STEAM, "config", "loginusers.vdf"), "w").write('"users"\n{\n\t
 
 env = dict(os.environ, XDG_DATA_HOME=os.path.join(WORK, "data"), XDG_CONFIG_HOME=os.path.join(WORK, "cfg"),
            XDG_CACHE_HOME=os.path.join(WORK, "cache"), GDK_BACKEND="x11", APPIMAGE_EXTRACT_AND_RUN="1",
-           WEBKIT_DISABLE_COMPOSITING_MODE="1", WEBKIT_DISABLE_DMABUF_RENDERER="1", DORMS_NO_STARTERS="1", DORMS_TRANSFER_LOOPBACK="1", DORMS_STEAM_DIR=os.path.join(WORK, "steam"))
+           WEBKIT_DISABLE_COMPOSITING_MODE="1", WEBKIT_DISABLE_DMABUF_RENDERER="1", DORMS_NO_STARTERS="1", DORMS_TRANSFER_LOOPBACK="1", DORMS_STEAM_DIR=os.path.join(WORK, "steam"), DORMS_EMOJIGG_BASE="http://127.0.0.1:18997")
 if not os.environ.get("E2E_BUNDLED_ENGINE"):  # default: point at a dev build of the engine
     env["DORMS_LLAMA_SERVER"] = LLAMA
 os.makedirs(WORK, exist_ok=True)
@@ -205,12 +205,21 @@ try:
     check("edits persist", saved["card"]["scenario"] == "Edited scenario text")
     check("edit keeps unknown extensions", saved["card"]["extensions"].get("unknown_ext") == {"keep": [1, 2, 3]} and saved["card"].get("future_field") == {"hello": "world"})
 
+    GG = {"list_hits": 0}
     import base64 as _b64
     PNG_ = _b64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")
     class Pic(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
         def do_GET(self):
-            if self.path.startswith("/cat.png"): body, ct = PNG_, "application/octet-stream"      # a wrong label: the first bytes decide
+            if self.path == "/api":      # a stand-in for emoji.gg's public list (the app is pointed at it with DORMS_EMOJIGG_BASE)
+                GG["list_hits"] += 1
+                body, ct = json.dumps([
+                    {"id": 1, "title": "Happy Cat", "slug": "1_happy_cat", "image": "http://127.0.0.1:18997/img/1.png", "category": 15, "faves": 5, "submitted_by": "Ann"},
+                    {"id": 2, "title": "Dancing Frog", "slug": "2_dancing_frog", "image": "http://127.0.0.1:18997/img/2.gif", "category": 8, "faves": 50, "submitted_by": "Bob"},
+                    {"id": 3, "title": "Spicy One", "slug": "3_spicy_one", "image": "http://127.0.0.1:18997/img/3.png", "category": 9, "faves": 99, "submitted_by": "Cy"},
+                    {"id": 4, "title": "Blue Moon", "slug": "4_blue_moon", "image": "http://127.0.0.1:18997/img/4.png", "category": 21, "faves": 1, "submitted_by": "Di"}]).encode(), "application/json"
+            elif self.path.startswith("/img/"): body, ct = PNG_, "image/png"
+            elif self.path.startswith("/cat.png"): body, ct = PNG_, "application/octet-stream"      # a wrong label: the first bytes decide
             elif self.path.startswith("/page"): body, ct = b"<!doctype html><html><body>not a picture</body></html>", "text/html"
             elif self.path.startswith("/redir"):
                 self.send_response(302); self.send_header("Location", "/cat.png"); self.end_headers(); return
@@ -2020,15 +2029,15 @@ try:
     check("choosing a sticker sends it, and it shows as a picture", any(m["role"] == "user" and "[sticker: shrug]" in m["swipes"][0] for m in invoke("list_messages", {"chatId": echat_["id"]})) and d.execute_script("return !!document.querySelector('.msg.user img.sticker[data-sticker=shrug]')"))
     nav("Settings"); d.execute_script("[...document.querySelectorAll('.tab')].find(b=>b.textContent==='Customization').click()"); time.sleep(0.6)
     d.execute_script("document.querySelector('[data-testid=fold-emoji] summary').click()"); time.sleep(0.8)
-    check("Customization has an Emoji & stickers section with a card for each", d.execute_script("return document.querySelectorAll('[data-testid=emoji-tab] [data-emoji-row]').length") == len(invoke("list_emoji")))
+    check("Customization has an Emoji & stickers section with a card for each", d.execute_script("return document.querySelectorAll('[data-testid=emoji-tab] [data-emoji-tile]').length") == len(invoke("list_emoji")))
     old_ctx = invoke("get_settings")["context_tokens"]
     d.execute_script("const i=document.querySelector('[aria-label=\\'Context size\\'], .card input[type=number]');const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;set.call(i,'3072');i.dispatchEvent(new Event('input',{bubbles:true}))"); time.sleep(1.6)
     check("a Chat setting saves by itself, without the Save button", invoke("get_settings")["context_tokens"] == 3072 and not d.execute_script("return !![...document.querySelectorAll('button')].find(b=>b.textContent==='Save settings'&&!b.disabled)"), str(invoke("get_settings")["context_tokens"]))
     st_ = invoke("get_settings"); st_["context_tokens"] = old_ctx; invoke("save_settings", {"settings": st_})
-    inp_ = d.find_element(By.CSS_SELECTOR, "[data-testid=emoji-file-emoji]"); d.execute_script("arguments[0].hidden=false;arguments[0].style.display='block';", inp_)
+    inp_ = d.find_element(By.CSS_SELECTOR, "[data-testid=emoji-file]"); d.execute_script("arguments[0].hidden=false;arguments[0].style.display='block';", inp_)
     n_before_ = len(invoke("list_emoji")); inp_.send_keys(mk_png("from-ui.png", (5, 200, 200))); time.sleep(2.0)
     check("emoji can be added from the tab", len(invoke("list_emoji")) == n_before_ + 1 and any(x["name"] == "from_ui" for x in invoke("list_emoji")))
-    set_value("[data-testid=emoji-link-emoji-input]", "http://127.0.0.1:18997/cat.png"); d.execute_script("document.querySelector('[data-testid=emoji-link-emoji-use]').click()"); time.sleep(3.0)
+    set_value("[data-testid=emoji-link-input]", "http://127.0.0.1:18997/cat.png"); d.execute_script("document.querySelector('[data-testid=emoji-link-use]').click()"); time.sleep(3.0)
     cat_ = [x for x in invoke("list_emoji") if x["name"] == "cat" and x["kind"] == "emoji"]
     check("an emoji can be copied from a picture link (it is converted like an upload)", len(cat_) == 1 and os.path.isfile(cat_[0]["path"]))
     for x_ in cat_: invoke("delete_emoji", {"id": x_["id"]})
@@ -2039,6 +2048,83 @@ try:
     gone_ = em1["path"]
     invoke("delete_emoji", {"id": em1["id"]})
     check("deleting an emoji removes its picture too", not os.path.exists(gone_) and all(x["id"] != em1["id"] for x in invoke("list_emoji")))
+    # the library: folders, tags, order, and what the characters know about
+    mk_ = lambda nm, rgb: invoke_file("add_emoji", mk_png(nm + ".png", rgb), {"x-kind": "emoji", "x-name": nm, "x-meaning": "", "x-room-id": "", "x-file-name": nm + ".png"})
+    la_, lb_, lc_ = mk_("lib_a", (200, 10, 10)), mk_("lib_b", (10, 200, 10)), mk_("lib_c", (10, 10, 200))
+    check("new ones are put at the end of the library", la_["pos"] < lb_["pos"] < lc_["pos"] and la_["folder_id"] is None and la_["tags"] == [], str((la_["pos"], lb_["pos"], lc_["pos"])))
+    fa_ = invoke("create_emoji_folder", {"name": "  Reactions ", "parentId": None})
+    fb_ = invoke("create_emoji_folder", {"name": "Cats", "parentId": fa_["id"]})
+    check("a folder can be made, and a folder can hold a folder", fa_["name"] == "Reactions" and fa_["parent_id"] is None and fb_["parent_id"] == fa_["id"])
+    check("a folder needs a name, and two in the same place can't share one", "name" in (inv_err("create_emoji_folder", {"name": "  ", "parentId": None}) or "") and "already" in (inv_err("create_emoji_folder", {"name": "reactions", "parentId": None}) or ""))
+    check("a folder can't go inside itself or inside a folder of its own", "inside itself" in (inv_err("update_emoji_folder", {"id": fa_["id"], "name": "Reactions", "parentId": fb_["id"]}) or "") and "inside itself" in (inv_err("update_emoji_folder", {"id": fa_["id"], "name": "Reactions", "parentId": fa_["id"]}) or ""))
+    invoke("move_emoji", {"ids": [la_["id"], lb_["id"]], "folderId": fa_["id"]}); invoke("move_emoji", {"ids": [lc_["id"]], "folderId": fb_["id"]})
+    got_ = {x["name"]: x for x in invoke("list_emoji")}
+    check("emoji can be moved into folders, and into folders inside folders", got_["lib_a"]["folder_id"] == fa_["id"] and got_["lib_b"]["folder_id"] == fa_["id"] and got_["lib_c"]["folder_id"] == fb_["id"])
+    check("moving to a folder that doesn't exist is refused", "doesn't exist" in (inv_err("move_emoji", {"ids": [la_["id"]], "folderId": "nope"}) or ""))
+    t_ = invoke("update_emoji", {"id": la_["id"], "name": "lib_a", "meaning": "", "roomId": None, "tags": ["  Cute ", "cute", "Blue Cat", "x" * 40], "aiHidden": True})
+    check("tags are cleaned (lowercase, no repeats, short) and hiding from the characters is saved", t_["tags"] == ["cute", "blue-cat", "x" * 24] and t_["ai_hidden"] is True, str(t_["tags"]))
+    reorder_ = [lb_["id"], la_["id"]]; invoke("reorder_emoji", {"ids": reorder_})
+    order_ = [x["id"] for x in invoke("list_emoji") if x["id"] in reorder_]
+    check("the library can be put in a new order (only the ones listed change places)", order_ == reorder_ and [x["id"] for x in invoke("list_emoji") if x["id"] == lc_["id"]] == [lc_["id"]])
+    reload_ui(); nav("Settings"); d.execute_script("[...document.querySelectorAll('.tab')].find(b=>b.textContent==='Customization').click()"); time.sleep(0.6)
+    d.execute_script("const s=document.querySelector('[data-testid=fold-emoji]'); if (s && !s.open) s.querySelector('summary').click()"); time.sleep(0.8)
+    check("the library shows its folders as cards, and the top level's own pictures", d.execute_script("return !!document.querySelector('[data-folder-name=Reactions]')") and d.execute_script("return !document.querySelector('[data-emoji-tile=lib_a]')"))
+    d.execute_script("document.querySelector('[data-folder-name=Reactions] [data-testid=emoji-folder-open]').click()"); time.sleep(0.5)
+    check("opening a folder shows what is in it, its own folders, and a path back", d.execute_script("return !!document.querySelector('[data-emoji-tile=lib_a]') && !!document.querySelector('[data-emoji-tile=lib_b]') && !!document.querySelector('[data-folder-name=Cats]') && !document.querySelector('[data-emoji-tile=lib_c]') && document.querySelector('[data-testid=emoji-crumbs]').textContent.includes('Reactions')"))
+    check("pictures show in the order that was set", d.execute_script("return [...document.querySelectorAll('[data-testid=emoji-grid] [data-emoji-tile]')].map(x=>x.dataset.emojiTile).join()") == "lib_b,lib_a")
+    d.execute_script("""const g=document.querySelectorAll('[data-testid=emoji-grid] [data-emoji-tile]'); const dt=new DataTransfer();
+      const fire=(el,t)=>el.dispatchEvent(new DragEvent(t,{bubbles:true,cancelable:true,dataTransfer:dt}));
+      fire(g[1],'dragstart');fire(g[0],'dragover');fire(g[0],'drop');fire(g[1],'dragend');"""); time.sleep(1.0)
+    check("dragging a picture onto another puts it there, and the order is saved", d.execute_script("return [...document.querySelectorAll('[data-testid=emoji-grid] [data-emoji-tile]')].map(x=>x.dataset.emojiTile).join()") == "lib_a,lib_b" and [x["name"] for x in invoke("list_emoji") if x["name"] in ("lib_a", "lib_b")] == ["lib_a", "lib_b"])
+    d.execute_script("""const t=document.querySelector('[data-emoji-tile=lib_b]'); const f=document.querySelector('[data-folder-name=Cats]'); const dt=new DataTransfer();
+      const fire=(el,ty)=>el.dispatchEvent(new DragEvent(ty,{bubbles:true,cancelable:true,dataTransfer:dt}));
+      fire(t,'dragstart');fire(f,'dragover');fire(f,'drop');fire(t,'dragend');"""); time.sleep(1.0)
+    check("dragging a picture onto a folder files it there", {x["name"]: x["folder_id"] for x in invoke("list_emoji")}["lib_b"] == fb_["id"])
+    d.execute_script("document.querySelector('[data-emoji-tile=lib_a]').click()"); time.sleep(0.4)
+    check("a picture's details show its tags, and the characters switch", d.execute_script("return !!document.querySelector('[data-testid=emoji-detail] [data-tag=cute]') && document.querySelector('[data-testid=detail-ai]').checked === false"))
+    set_value("[data-testid=emoji-search]", "blue-cat"); time.sleep(0.5)
+    check("searching finds a picture by its tag, from any folder", d.execute_script("return [...document.querySelectorAll('[data-testid=emoji-grid] [data-emoji-tile]')].map(x=>x.dataset.emojiTile).join()") == "lib_a")
+    set_value("[data-testid=emoji-search]", ""); time.sleep(0.3)
+    d.execute_script("document.querySelector('[data-crumb=top]').click()"); time.sleep(0.4)
+    d.execute_script("window.confirm=()=>true; document.querySelector('[data-folder-name=Reactions] [data-testid=folder-delete]').click()"); time.sleep(1.0)
+    after_ = {x["name"]: x["folder_id"] for x in invoke("list_emoji")}
+    check("taking a folder away moves what was in it up (nothing is deleted)", after_["lib_a"] is None and after_["lib_b"] == fb_["id"] and {f["id"]: f["parent_id"] for f in invoke("list_emoji_folders")}.get(fb_["id"]) is None and all(f["id"] != fa_["id"] for f in invoke("list_emoji_folders")))
+    # browsing emoji.gg (a stand-in server plays the part of the site) and saving from it
+    gs_ = lambda **kw: invoke("emojigg_search", dict({"query": "", "category": None, "animated": None, "adult": False, "sort": "popular", "page": 0, "refresh": False}, **kw))
+    r0_ = gs_(refresh=True)
+    check("the list is fetched from emoji.gg and adult pictures are left out unless asked for", [i["title"] for i in r0_["items"]] == ["Dancing Frog", "Happy Cat", "Blue Moon"] and r0_["total"] == 3 and GG["list_hits"] == 1, str(r0_["items"])[:200])
+    check("adult pictures show when asked for", [i["title"] for i in gs_(adult=True)["items"]][0] == "Spicy One")
+    check("searching, categories and animated-only work", [i["title"] for i in gs_(query="cat")["items"]] == ["Happy Cat"] and [i["title"] for i in gs_(category=21)["items"]] == ["Blue Moon"] and [i["title"] for i in gs_(animated=True)["items"]] == ["Dancing Frog"] and any(c["name"] == "Pixel Art" for c in r0_["categories"]))
+    gs_(query="moon"); gs_(sort="new")
+    check("the list is kept on this device, not fetched again for every search", GG["list_hits"] == 1, str(GG["list_hits"]))
+    th_ = invoke("emojigg_thumb", {"id": 1})
+    check("a preview is kept on this device", os.path.isfile(th_) and os.path.join(DATA, "cache", "emojigg") in th_)
+    check("a picture that isn't in the list is refused (the page can't ask for an address of its own)", "isn't in emoji.gg's list" in (inv_err("emojigg_thumb", {"id": 999}) or "") and "isn't in emoji.gg's list" in (inv_err("emojigg_save", {"id": 999, "kind": "emoji", "folderId": None, "roomId": None}) or ""))
+    fg_ = invoke("create_emoji_folder", {"name": "From emoji.gg", "parentId": None})
+    sv_ = invoke("emojigg_save", {"id": 1, "kind": "emoji", "folderId": fg_["id"], "roomId": None})
+    check("saving puts the picture in the library, in the folder, named from its title, with its creator and tag", sv_["name"] == "happy_cat" and sv_["folder_id"] == fg_["id"] and sv_["credit"] == "emoji.gg #1 · by Ann" and sv_["tags"] == ["cute"] and os.path.isfile(sv_["path"]), str(sv_)[:300])
+    sv2_ = invoke("emojigg_save", {"id": 1, "kind": "sticker", "folderId": None, "roomId": None})
+    check("the same picture can also be saved as a sticker", sv2_["kind"] == "sticker" and sv2_["name"] == "happy_cat")
+    sv3_ = invoke("emojigg_save", {"id": 1, "kind": "emoji", "folderId": None, "roomId": None})
+    check("a name that is taken gets a number instead of being refused", sv3_["name"] == "happy_cat_2")
+    check("a picture already saved is marked as saved", [i["saved"] for i in gs_(query="cat")["items"]] == [True] and [i["saved"] for i in gs_(query="moon")["items"]] == [False])
+    reload_ui(); nav("Settings"); d.execute_script("[...document.querySelectorAll('.tab')].find(b=>b.textContent==='Customization').click()"); time.sleep(0.6)
+    d.execute_script("const s=document.querySelector('[data-testid=fold-emoji]'); if (s && !s.open) s.querySelector('summary').click()"); time.sleep(0.8)
+    d.execute_script("document.querySelector('[data-testid=emoji-gg-open]').click()"); time.sleep(2.5)
+    check("Browse emoji.gg opens a window with the pictures, who made them, and a notice that they belong to their creators", d.execute_script("return document.querySelectorAll('[data-testid=gg-grid] [data-gg-id]').length") == 3 and "belong to their creators" in d.execute_script("return document.querySelector('[data-testid=gg-notice]').textContent"))
+    for _ in range(40):
+        if d.execute_script("const g=[...document.querySelectorAll('[data-testid=gg-grid] img')]; return g.length>=1 && g.every(i => i.complete && i.naturalWidth > 0)"): break
+        time.sleep(0.5)
+    check("the previews are really shown", d.execute_script("return [...document.querySelectorAll('[data-testid=gg-grid] img')].length >= 1 && [...document.querySelectorAll('[data-testid=gg-grid] img')].every(i => i.complete && i.naturalWidth > 0)"))
+    d.execute_script("document.querySelector('[data-gg-title=\"Blue Moon\"]').click()"); time.sleep(0.4)
+    check("choosing one shows its creator and the Save buttons", d.execute_script("const p=document.querySelector('[data-testid=gg-pick]');return !!p && p.textContent.includes('by Di') && !!p.querySelector('[data-testid=gg-save-emoji]') && !!p.querySelector('[data-testid=gg-save-sticker]')"))
+    n_gg_ = len(invoke("list_emoji"))
+    d.execute_script("document.querySelector('[data-testid=gg-save-emoji]').click()"); time.sleep(2.0)
+    check("pressing Save adds it to the library and marks it saved", len(invoke("list_emoji")) == n_gg_ + 1 and any(x["name"] == "blue_moon" for x in invoke("list_emoji")) and d.execute_script("return !!document.querySelector('[data-gg-title=\"Blue Moon\"].saved')"))
+    set_value("[data-testid=gg-search]", "frog"); time.sleep(1.2)
+    check("typing in the search narrows the pictures", d.execute_script("return [...document.querySelectorAll('[data-testid=gg-grid] [data-gg-id]')].map(x=>x.dataset.ggTitle).join()") == "Dancing Frog")
+    d.execute_script("[...document.querySelectorAll('.modal button')].find(b=>b.getAttribute('aria-label')==='Close').click()"); time.sleep(0.4)
+    for f_ in invoke("list_emoji_folders"): invoke("delete_emoji_folder", {"id": f_["id"]})
     for x_ in invoke("list_emoji"): invoke("delete_emoji", {"id": x_["id"]})
     set_provider(provider=st0["provider"], openai_base_url=st0["openai_base_url"], openai_model=st0["openai_model"])
 

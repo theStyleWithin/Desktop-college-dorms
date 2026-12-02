@@ -282,7 +282,20 @@ export const DEFAULT_ROOM_DECO: RoomDeco = { plate: "none", bg: "", wreath: "", 
 export interface UserDeco { plate: string; bg: string; wreath: string; animate: boolean; tag: string; tag_color: string; tag_glyph: string; banner: string; ai_pick: boolean }
 export const DEFAULT_DECO: UserDeco = { plate: "none", bg: "", wreath: "", animate: true, tag: "", tag_color: "#5865f2", tag_glyph: "", banner: "", ai_pick: false };
 /** A custom emoji (used inline as :name:) or a sticker (sent as a whole message, [sticker: name]). It works everywhere, or only in one room. */
-export interface EmojiItem { id: string; kind: "emoji" | "sticker"; name: string; meaning: string; file: string; room_id: number | null; created_at: number; /** where the picture is */ path: string }
+export interface EmojiItem {
+  id: string; kind: "emoji" | "sticker"; name: string; meaning: string; file: string; room_id: number | null; created_at: number;
+  /** the library folder it is in (null: not filed) */ folder_id?: string | null;
+  /** its place in the library */ pos?: number;
+  /** the person's tags for it */ tags?: string[];
+  /** true to keep it out of what the characters are told about */ ai_hidden?: boolean;
+  /** where it came from and who made it, when known */ credit?: string;
+  /** where the picture is */ path: string;
+}
+/** One picture in emoji.gg's public list (seen through the app, never by the page itself). */
+export interface GgItem { id: number; title: string; slug: string; by: string; category: number; animated: boolean; faves: number; saved: boolean }
+export interface GgSearch { items: GgItem[]; total: number; page: number; pages: number; categories: { id: number; name: string; count: number }[]; fetched_at: number; site: string }
+/** A folder in the emoji and sticker library (folders can hold folders). */
+export interface EmojiFolder { id: string; parent_id: string | null; name: string; pos: number; created_at: number }
 /** Playbooks: the events system. Variables hold the story's state, rules change it before and after each reply, and lorebook entries can be made available by it. */
 export interface PbBand { from: number; text: string }
 export interface PbVar { id: string; label: string; kind: "number" | "bool" | "text" | "choice"; default: unknown; min?: number | null; max?: number | null; options: string[]; note: string; bands: PbBand[] }
@@ -499,10 +512,21 @@ export const api = {
   setPlaybookValues: (chatId: number, values: Record<string, unknown>) => invoke<ChatPlaybook>("set_playbook_values", { chatId, values }),
   setPlaybookLlm: (chatId: number, on: boolean) => invoke<ChatPlaybook>("set_playbook_llm", { chatId, on }),
   listEmoji: () => invoke<EmojiItem[]>("list_emoji"),
-  async addEmoji(file: File, kind: "emoji" | "sticker", name: string, meaning: string, roomId: number | null): Promise<EmojiItem> {
-    return bin("add_emoji", new Uint8Array(await file.arrayBuffer()), { "x-kind": kind, "x-name": enc(name), "x-meaning": enc(meaning), "x-room-id": roomId == null ? "" : String(roomId), "x-file-name": enc(file.name) });
+  async addEmoji(file: File, kind: "emoji" | "sticker", name: string, meaning: string, roomId: number | null, extra: { folderId?: string | null; tags?: string[]; credit?: string } = {}): Promise<EmojiItem> {
+    return bin("add_emoji", new Uint8Array(await file.arrayBuffer()), { "x-kind": kind, "x-name": enc(name), "x-meaning": enc(meaning), "x-room-id": roomId == null ? "" : String(roomId), "x-file-name": enc(file.name),
+      "x-folder-id": extra.folderId ?? "", "x-tags": enc((extra.tags ?? []).join(",")), "x-credit": enc(extra.credit ?? "") });
   },
-  updateEmoji: (id: string, name: string, meaning: string, roomId: number | null) => invoke<EmojiItem>("update_emoji", { id, name, meaning, roomId }),
+  updateEmoji: (id: string, name: string, meaning: string, roomId: number | null, more: { tags?: string[]; aiHidden?: boolean } = {}) => invoke<EmojiItem>("update_emoji", { id, name, meaning, roomId, tags: more.tags ?? null, aiHidden: more.aiHidden ?? null }),
+  emojiggSearch: (p: { query: string; category: number | null; animated: boolean | null; adult: boolean; sort: string; page: number; refresh: boolean }) => invoke<GgSearch>("emojigg_search", p),
+  emojiggThumb: (id: number) => invoke<string>("emojigg_thumb", { id }),
+  emojiggSave: (id: number, kind: "emoji" | "sticker", folderId: string | null, roomId: number | null) => invoke<EmojiItem>("emojigg_save", { id, kind, folderId, roomId }),
+  moveEmoji: (ids: string[], folderId: string | null) => invoke<void>("move_emoji", { ids, folderId }),
+  reorderEmoji: (ids: string[]) => invoke<void>("reorder_emoji", { ids }),
+  listEmojiFolders: () => invoke<EmojiFolder[]>("list_emoji_folders"),
+  createEmojiFolder: (name: string, parentId: string | null) => invoke<EmojiFolder>("create_emoji_folder", { name, parentId }),
+  updateEmojiFolder: (id: string, name: string, parentId: string | null) => invoke<EmojiFolder>("update_emoji_folder", { id, name, parentId }),
+  reorderEmojiFolders: (ids: string[]) => invoke<void>("reorder_emoji_folders", { ids }),
+  deleteEmojiFolder: (id: string) => invoke<void>("delete_emoji_folder", { id }),
   deleteEmoji: (id: string) => invoke<void>("delete_emoji", { id }),
   listCharDeco: () => invoke<CharDeco[]>("list_char_deco"),
   setCharDeco: (characterId: string, plate: string, bg: string, wreath: string) => invoke<CharDeco | null>("set_char_deco", { characterId, plate, bg, wreath }),

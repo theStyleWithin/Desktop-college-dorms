@@ -403,7 +403,7 @@ impl Default for UserDeco {
 
 /// A custom emoji (a small picture used inline as `:name:`) or sticker (a bigger picture sent as a whole message as `[sticker: name]`).
 /// It works everywhere, or only in one room (`room_id`), like a server's own emoji.
-#[derive(Serialize, Deserialize, Clone, PartialEq, Debug)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
 pub struct EmojiItem {
     pub id: String,
     /// `emoji` or `sticker`.
@@ -417,6 +417,35 @@ pub struct EmojiItem {
     /// The room it belongs to, or `None` for everywhere.
     #[serde(default)]
     pub room_id: Option<i64>,
+    #[serde(default)]
+    pub created_at: i64,
+    /// The library folder it is in (`None`: not filed in a folder).
+    #[serde(default)]
+    pub folder_id: Option<String>,
+    /// Its place in the library (the grid is in this order; the person drags to change it).
+    #[serde(default)]
+    pub pos: i64,
+    /// Tags the person gave it (lowercase words, for finding it again).
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// True to keep it out of what the characters are told about (they only know a limited number of emoji, and each costs space in their prompt).
+    #[serde(default)]
+    pub ai_hidden: bool,
+    /// Where it came from and who made it, when that is known (for example `emoji.gg · by someone`): shown beside it, never changed.
+    #[serde(default)]
+    pub credit: String,
+}
+
+/// A folder in the emoji and sticker library. Folders can hold other folders.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
+pub struct EmojiFolder {
+    pub id: String,
+    /// The folder it is inside, or `None` for the top.
+    #[serde(default)]
+    pub parent_id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub pos: i64,
     #[serde(default)]
     pub created_at: i64,
 }
@@ -691,6 +720,8 @@ pub fn open(path: &std::path::Path) -> R<Connection> {
          CREATE TABLE IF NOT EXISTS chat_transforms(
             chat_id INTEGER NOT NULL, character_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'blend', transform_id TEXT NOT NULL DEFAULT '',
             PRIMARY KEY(chat_id, character_id));
+         CREATE TABLE IF NOT EXISTS emoji_folders(
+            id TEXT PRIMARY KEY, profile_id TEXT, parent_id TEXT, name TEXT NOT NULL, pos INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS char_deco(
             id TEXT PRIMARY KEY, profile_id TEXT, plate TEXT NOT NULL DEFAULT 'none', bg TEXT NOT NULL DEFAULT '', wreath TEXT NOT NULL DEFAULT '',
             source TEXT NOT NULL DEFAULT 'ai', updated_at INTEGER NOT NULL);
@@ -720,6 +751,11 @@ pub fn open(path: &std::path::Path) -> R<Connection> {
     crate::novel::init(&conn)?;
     crate::shelf::init(&conn)?;
     ensure_column(&conn, "profiles", "hidden", "INTEGER NOT NULL DEFAULT 0")?;
+    ensure_column(&conn, "emoji_items", "folder_id", "TEXT")?;
+    ensure_column(&conn, "emoji_items", "pos", "INTEGER NOT NULL DEFAULT 0")?;
+    ensure_column(&conn, "emoji_items", "tags", "TEXT NOT NULL DEFAULT '[]'")?;
+    ensure_column(&conn, "emoji_items", "ai_hidden", "INTEGER NOT NULL DEFAULT 0")?;
+    ensure_column(&conn, "emoji_items", "credit", "TEXT NOT NULL DEFAULT ''")?;
     ensure_column(&conn, "view_folders", "name", "TEXT NOT NULL DEFAULT ''")?;
     ensure_column(&conn, "view_folders", "own", "INTEGER NOT NULL DEFAULT 0")?;
     ensure_column(&conn, "folders", "parent", "TEXT")?;
@@ -1342,21 +1378,26 @@ pub fn delete_status(c: &Connection, id: &str, owner: &Owner) -> R<()> {
 
 // ----- custom emoji and stickers -----
 
-pub const MAX_EMOJI: usize = 50;
-pub const MAX_STICKERS: usize = 30;
+pub const MAX_EMOJI: usize = 500;
+pub const MAX_STICKERS: usize = 300;
+/// The most folders the library can have, how many tags one item can have and how long a tag can be.
+pub const MAX_EMOJI_FOLDERS: usize = 200;
+pub const MAX_EMOJI_TAGS: usize = 12;
+pub const MAX_TAG_CHARS: usize = 24;
 
 fn row_emoji(r: &rusqlite::Row) -> R<EmojiItem> {
-    Ok(EmojiItem { id: r.get(0)?, kind: r.get(1)?, name: r.get(2)?, meaning: r.get(3)?, file: r.get(4)?, room_id: r.get(5)?, created_at: r.get(6)? })
+    let tags: String = r.get(8)?;
+    Ok(EmojiItem { id: r.get(0)?, kind: r.get(1)?, name: r.get(2)?, meaning: r.get(3)?, file: r.get(4)?, room_id: r.get(5)?, created_at: r.get(6)?, folder_id: r.get(7)?, tags: serde_json::from_str(&tags).unwrap_or_default(), pos: r.get(9)?, ai_hidden: r.get::<_, i64>(10)? != 0, credit: r.get(11)? })
 }
 
 pub fn list_emoji(c: &Connection, owner: &Owner) -> R<Vec<EmojiItem>> {
-    let mut s = c.prepare("SELECT id,kind,name,meaning,file,room_id,created_at FROM emoji_items WHERE profile_id IS ?1 ORDER BY kind, name, created_at")?;
+    let mut s = c.prepare("SELECT id,kind,name,meaning,file,room_id,created_at,folder_id,tags,pos,ai_hidden,credit FROM emoji_items WHERE profile_id IS ?1 ORDER BY pos, created_at, name")?;
     let rows = s.query_map([owner], row_emoji)?;
     Ok(rows.filter_map(|r| r.ok()).collect())
 }
 
 pub fn get_emoji(c: &Connection, id: &str, owner: &Owner) -> R<Option<EmojiItem>> {
-    c.query_row("SELECT id,kind,name,meaning,file,room_id,created_at FROM emoji_items WHERE id=?1 AND profile_id IS ?2", params![id, owner], row_emoji).optional()
+    c.query_row("SELECT id,kind,name,meaning,file,room_id,created_at,folder_id,tags,pos,ai_hidden,credit FROM emoji_items WHERE id=?1 AND profile_id IS ?2", params![id, owner], row_emoji).optional()
 }
 
 /// Is there already one of this kind with this name, with the same reach (everywhere, or the same room)? (`except` is the one being renamed.)
@@ -1372,9 +1413,10 @@ pub fn emoji_name_taken(c: &Connection, kind: &str, name: &str, room_id: Option<
 
 pub fn save_emoji(c: &Connection, e: &EmojiItem, owner: &Owner) -> R<()> {
     c.execute(
-        "INSERT INTO emoji_items(id,profile_id,kind,name,meaning,file,room_id,created_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
-         ON CONFLICT(id) DO UPDATE SET name=excluded.name, meaning=excluded.meaning, room_id=excluded.room_id WHERE emoji_items.profile_id IS ?2",
-        params![e.id, owner, e.kind, e.name, e.meaning, e.file, e.room_id, e.created_at],
+        "INSERT INTO emoji_items(id,profile_id,kind,name,meaning,file,room_id,created_at,folder_id,tags,pos,ai_hidden,credit) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)
+         ON CONFLICT(id) DO UPDATE SET name=excluded.name, meaning=excluded.meaning, room_id=excluded.room_id, folder_id=excluded.folder_id, tags=excluded.tags, pos=excluded.pos, ai_hidden=excluded.ai_hidden
+         WHERE emoji_items.profile_id IS ?2",
+        params![e.id, owner, e.kind, e.name, e.meaning, e.file, e.room_id, e.created_at, e.folder_id, serde_json::to_string(&e.tags).unwrap_or_else(|_| "[]".into()), e.pos, e.ai_hidden as i64, e.credit],
     )?;
     Ok(())
 }
@@ -1382,6 +1424,43 @@ pub fn save_emoji(c: &Connection, e: &EmojiItem, owner: &Owner) -> R<()> {
 pub fn delete_emoji(c: &Connection, id: &str, owner: &Owner) -> R<()> {
     c.execute("DELETE FROM emoji_items WHERE id=?1 AND profile_id IS ?2", params![id, owner])?;
     Ok(())
+}
+
+pub fn list_emoji_folders(c: &Connection, owner: &Owner) -> R<Vec<EmojiFolder>> {
+    let mut s = c.prepare("SELECT id,parent_id,name,pos,created_at FROM emoji_folders WHERE profile_id IS ?1 ORDER BY pos, created_at, name")?;
+    let rows = s.query_map([owner], |r| Ok(EmojiFolder { id: r.get(0)?, parent_id: r.get(1)?, name: r.get(2)?, pos: r.get(3)?, created_at: r.get(4)? }))?;
+    Ok(rows.filter_map(|r| r.ok()).collect())
+}
+
+pub fn save_emoji_folder(c: &Connection, f: &EmojiFolder, owner: &Owner) -> R<()> {
+    c.execute(
+        "INSERT INTO emoji_folders(id,profile_id,parent_id,name,pos,created_at) VALUES(?1,?2,?3,?4,?5,?6)
+         ON CONFLICT(id) DO UPDATE SET parent_id=excluded.parent_id, name=excluded.name, pos=excluded.pos WHERE emoji_folders.profile_id IS ?2",
+        params![f.id, owner, f.parent_id, f.name, f.pos, f.created_at],
+    )?;
+    Ok(())
+}
+
+/// Takes a folder away. What was inside it is not lost: its emoji and its folders move up into the folder it was in (or to the top).
+pub fn delete_emoji_folder(c: &Connection, id: &str, owner: &Owner) -> R<()> {
+    let parent: Option<String> = c.query_row("SELECT parent_id FROM emoji_folders WHERE id=?1 AND profile_id IS ?2", params![id, owner], |r| r.get(0)).optional()?.flatten();
+    c.execute("UPDATE emoji_items SET folder_id=?3 WHERE folder_id=?1 AND profile_id IS ?2", params![id, owner, parent])?;
+    c.execute("UPDATE emoji_folders SET parent_id=?3 WHERE parent_id=?1 AND profile_id IS ?2", params![id, owner, parent])?;
+    c.execute("DELETE FROM emoji_folders WHERE id=?1 AND profile_id IS ?2", params![id, owner])?;
+    Ok(())
+}
+
+/// Is `maybe_inside` the folder `folder` itself, or somewhere inside it (so that a folder can't be moved into itself)?
+pub fn emoji_folder_inside(folders: &[EmojiFolder], folder: &str, maybe_inside: &str) -> bool {
+    let mut cur = Some(maybe_inside.to_string());
+    for _ in 0..folders.len() + 1 {
+        match cur {
+            None => return false,
+            Some(c) if c == folder => return true,
+            Some(c) => cur = folders.iter().find(|f| f.id == c).and_then(|f| f.parent_id.clone()),
+        }
+    }
+    true
 }
 
 /// The emoji and stickers a chat in `room` can use: the ones that work everywhere and the ones tied to that room. Where both have the same
@@ -2000,6 +2079,7 @@ pub fn wipe_owner(c: &Connection, owner: &Owner) -> R<()> {
     c.execute("DELETE FROM deco_custom WHERE profile_id IS ?1", [owner])?;
     c.execute("DELETE FROM emoji_items WHERE profile_id IS ?1", [owner])?;
     c.execute("DELETE FROM transforms WHERE profile_id IS ?1", [owner])?;
+    c.execute("DELETE FROM emoji_folders WHERE profile_id IS ?1", [owner])?;
     c.execute("DELETE FROM playbooks WHERE profile_id IS ?1", [owner])?;
     c.execute("DELETE FROM shelf_folders WHERE profile_id IS ?1", [owner])?;
     c.execute("DELETE FROM shelf_items WHERE profile_id IS ?1", [owner])?;
@@ -2021,7 +2101,7 @@ pub fn wipe_owner(c: &Connection, owner: &Owner) -> R<()> {
 
 /// Turn the guest space into a named profile: its data moves over and the guest space starts fresh.
 pub fn claim_guest(c: &Connection, new_id: &str) -> R<()> {
-    for t in ["characters", "dorms", "chats", "rooms", "mechanics", "notes", "folders", "lorebooks", "personas", "decor", "prompts", "char_status", "char_deco", "transforms", "view_folders", "gallery_comments", "deco_custom", "emoji_items", "worlds", "playbooks", "shelf_folders", "shelf_items"] {
+    for t in ["characters", "dorms", "chats", "rooms", "mechanics", "notes", "folders", "lorebooks", "personas", "decor", "prompts", "char_status", "char_deco", "emoji_folders", "transforms", "view_folders", "gallery_comments", "deco_custom", "emoji_items", "worlds", "playbooks", "shelf_folders", "shelf_items"] {
         c.execute(&format!("UPDATE {t} SET profile_id=?1 WHERE profile_id IS NULL"), [new_id])?;
     }
     let guest = settings_key(&None);
@@ -2060,6 +2140,26 @@ mod tests {
         assert_eq!(list_gallery_comments(&c, &me("bob"), &key("/old/art", "a.png")).unwrap().len(), 1, "another profile's comments are untouched");
     }
     fn uid_test(k: &str, who: &str) -> String { format!("{who}:{k}") }
+
+    #[test]
+    fn emoji_folders_nest_and_deleting_one_moves_what_was_in_it_up() {
+        let c = fresh();
+        let o = me("ann");
+        let folder = |id: &str, parent: Option<&str>| EmojiFolder { id: id.into(), parent_id: parent.map(str::to_string), name: id.into(), pos: 0, created_at: 1 };
+        for f in [folder("a", None), folder("b", Some("a")), folder("c", Some("b"))] { save_emoji_folder(&c, &f, &o).unwrap(); }
+        let all = list_emoji_folders(&c, &o).unwrap();
+        assert!(emoji_folder_inside(&all, "a", "c") && emoji_folder_inside(&all, "a", "a") && !emoji_folder_inside(&all, "c", "a"), "a folder is not allowed inside itself or what is inside it");
+        let item = |id: &str, f: &str| EmojiItem { id: id.into(), kind: "emoji".into(), name: id.into(), file: "f.png".into(), folder_id: Some(f.into()), tags: vec!["t".into()], ..Default::default() };
+        save_emoji(&c, &item("x", "b"), &o).unwrap();
+        let got = get_emoji(&c, "x", &o).unwrap().unwrap();
+        assert_eq!((got.folder_id.as_deref(), got.tags.clone()), (Some("b"), vec!["t".to_string()]), "folder and tags are kept");
+        delete_emoji_folder(&c, "b", &o).unwrap();
+        assert_eq!(get_emoji(&c, "x", &o).unwrap().unwrap().folder_id.as_deref(), Some("a"), "its emoji move up one level");
+        let left = list_emoji_folders(&c, &o).unwrap();
+        assert_eq!(left.iter().find(|f| f.id == "c").unwrap().parent_id.as_deref(), Some("a"), "and so do its folders");
+        assert!(left.iter().all(|f| f.id != "b"));
+        assert!(list_emoji_folders(&c, &me("bob")).unwrap().is_empty(), "another profile has none of them");
+    }
     fn ch(id: &str, name: &str) -> Character {
         Character {
             id: id.into(),
@@ -2524,7 +2624,7 @@ mod tests {
     fn emoji_and_stickers_work_everywhere_or_in_one_room() {
         let c = fresh();
         let (a, b) = (me("a"), me("b"));
-        let it = |id: &str, kind: &str, name: &str, room: Option<i64>| EmojiItem { id: id.into(), kind: kind.into(), name: name.into(), meaning: "m".into(), file: format!("media/emoji-{id}.png"), room_id: room, created_at: 1 };
+        let it = |id: &str, kind: &str, name: &str, room: Option<i64>| EmojiItem { id: id.into(), kind: kind.into(), name: name.into(), meaning: "m".into(), file: format!("media/emoji-{id}.png"), room_id: room, created_at: 1, ..Default::default() };
         let (glob, kit, kit2, stk) = (it("1", "emoji", "party", None), it("2", "emoji", "party", Some(7)), it("3", "emoji", "stove", Some(7)), it("4", "sticker", "shrug", None));
         for x in [&glob, &kit, &kit2, &stk] { save_emoji(&c, x, &a).unwrap(); }
         assert_eq!(list_emoji(&c, &a).unwrap().len(), 4);

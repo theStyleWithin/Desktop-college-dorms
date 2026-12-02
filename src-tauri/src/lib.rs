@@ -21,6 +21,7 @@ mod transform;
 mod tray;
 mod deco;
 mod emoji;
+mod emojigg;
 mod emojiconv;
 mod playbook;
 mod presence;
@@ -304,6 +305,16 @@ pub fn run() {
             emoji::add_emoji,
             emoji::update_emoji,
             emoji::delete_emoji,
+            emoji::move_emoji,
+            emoji::reorder_emoji,
+            emoji::list_emoji_folders,
+            emoji::create_emoji_folder,
+            emoji::update_emoji_folder,
+            emoji::reorder_emoji_folders,
+            emoji::delete_emoji_folder,
+            emojigg::emojigg_search,
+            emojigg::emojigg_thumb,
+            emojigg::emojigg_save,
             extras::list_prompts,
             extras::save_prompt,
             extras::delete_prompt,
