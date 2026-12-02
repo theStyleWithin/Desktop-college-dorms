@@ -35,8 +35,21 @@ pub struct Preset {
     pub url: &'static str,
     pub size_gb: f32,
     pub min_ram_gb: u64,
+    /// True for the ones the app may pick as "recommended" for a computer. The community models below are never the app's own pick.
+    pub recommend: bool,
+    /// The exact size of the file in bytes and its SHA-1 checksum, when known (0 and "" if not): a download is checked against them before it is kept.
+    #[serde(skip)]
+    pub bytes: u64,
+    #[serde(skip)]
+    pub sha1: &'static str,
+    /// A line shown under the description (who made it, what to know), or "".
+    pub note: &'static str,
 }
 
+/// What the community models' note says.
+const COMMUNITY: &str = "A community model, not made by this app. Its replies are not filtered. Hosted on archive.org; check the model's own license before sharing anything made with it.";
+
+/// From the lightest to the heaviest.
 pub const PRESETS: &[Preset] = &[
     Preset {
         id: "llama-3.2-1b",
@@ -46,6 +59,10 @@ pub const PRESETS: &[Preset] = &[
         url: "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
         size_gb: 0.8,
         min_ram_gb: 4,
+        recommend: true,
+        bytes: 0,
+        sha1: "",
+        note: "",
     },
     Preset {
         id: "llama-3.2-3b",
@@ -55,6 +72,10 @@ pub const PRESETS: &[Preset] = &[
         url: "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
         size_gb: 2.0,
         min_ram_gb: 6,
+        recommend: true,
+        bytes: 0,
+        sha1: "",
+        note: "",
     },
     Preset {
         id: "qwen-2.5-7b",
@@ -64,6 +85,49 @@ pub const PRESETS: &[Preset] = &[
         url: "https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf",
         size_gb: 4.7,
         min_ram_gb: 20,
+        recommend: true,
+        bytes: 0,
+        sha1: "",
+        note: "",
+    },
+    Preset {
+        id: "roleplaylake-7b",
+        label: "RoleplayLake 7B",
+        blurb: "A 7B model for roleplay, in a high-quality (Q6) form. Best with 24 GB+ of memory or a graphics card.",
+        file: "roleplaylake-7b.Q6_K.gguf",
+        url: "https://archive.org/download/a-collection-of-various-uncensored-ai-offline-ai-modules/roleplaylake-7b.Q6_K.gguf",
+        size_gb: 5.9,
+        min_ram_gb: 24,
+        recommend: false,
+        bytes: 5942064832,
+        sha1: "ddfc281720a0fb4859aaa1a39eb11ae296dfc3b5",
+        note: COMMUNITY,
+    },
+    Preset {
+        id: "lelantos-lamia-maid-7b",
+        label: "Lelantos Noro Lamia Maid 7B",
+        blurb: "A 7B merge for roleplay, in a high-quality (Q6) form. Best with 24 GB+ of memory or a graphics card.",
+        file: "lelantos-noro-lamia-maid-7b-slerp.Q6_K.gguf",
+        url: "https://archive.org/download/a-collection-of-various-uncensored-ai-offline-ai-modules/lelantos-noro-lamia-maid-7b-slerp.Q6_K.gguf",
+        size_gb: 5.9,
+        min_ram_gb: 24,
+        recommend: false,
+        bytes: 5942078848,
+        sha1: "b06a07a0ebe3773c1a0f9d603cb97e5ee3863b82",
+        note: COMMUNITY,
+    },
+    Preset {
+        id: "omega-directive-12b",
+        label: "The Omega Directive 12B",
+        blurb: "A 12B model, in a lighter (Q4) form. Needs a strong PC (26 GB+) or a graphics card.",
+        file: "The-Omega-Directive-M-12B-v1.0.i1-Q4_0.gguf",
+        url: "https://archive.org/download/a-collection-of-various-uncensored-ai-offline-ai-modules/The-Omega-Directive-M-12B-v1.0.i1-Q4_0.gguf",
+        size_gb: 7.1,
+        min_ram_gb: 26,
+        recommend: false,
+        bytes: 7094642304,
+        sha1: "f79cc5016f1efb2fcf961ad7950d3c16740aeb57",
+        note: COMMUNITY,
     },
     Preset {
         id: "mistral-nemo-12b",
@@ -73,6 +137,23 @@ pub const PRESETS: &[Preset] = &[
         url: "https://huggingface.co/bartowski/Mistral-Nemo-Instruct-2407-GGUF/resolve/main/Mistral-Nemo-Instruct-2407-Q4_K_M.gguf",
         size_gb: 7.5,
         min_ram_gb: 28,
+        recommend: true,
+        bytes: 0,
+        sha1: "",
+        note: "",
+    },
+    Preset {
+        id: "solar-uncensored-luna-10b",
+        label: "Solar Uncensored Luna 10.7B",
+        blurb: "A 10.7B model, in a high-quality (Q6) form. Needs a strong PC (32 GB+) or a graphics card.",
+        file: "solar_uncensored_luna_10.7b.Q6_K.gguf",
+        url: "https://archive.org/download/a-collection-of-various-uncensored-ai-offline-ai-modules/solar_uncensored_luna_10.7b.Q6_K.gguf",
+        size_gb: 8.8,
+        min_ram_gb: 32,
+        recommend: false,
+        bytes: 8805210208,
+        sha1: "c43fe565e5db4f7a83d33f40e4c3b57b83536882",
+        note: COMMUNITY,
     },
 ];
 
@@ -88,10 +169,11 @@ pub fn hardware() -> Hardware {
     let mut sys = sysinfo::System::new();
     sys.refresh_memory();
     let ram_gb = sys.total_memory() as f32 / 1_073_741_824.0;
+    // the app's own pick is the biggest of its own models that fits (never one of the community models)
     let rec = PRESETS
         .iter()
         .rev()
-        .find(|p| ram_gb >= p.min_ram_gb as f32)
+        .find(|p| p.recommend && ram_gb >= p.min_ram_gb as f32)
         .unwrap_or(&PRESETS[0]);
     Hardware { total_ram_gb: ram_gb, recommended: rec.id, presets: PRESETS, engine_available: engine_supported() }
 }
@@ -165,6 +247,29 @@ struct Progress<'a> {
 }
 
 /// Download a model with resume support. Emits `dorms://model-progress`.
+/// Checks a finished download against what the list says it should be. Err is the message and whether to throw the file away
+/// (too short: keep it, pressing Download again carries on; too long or a different checksum: it is damaged).
+pub fn verify_download(path: &Path, bytes: u64, sha1: &str) -> Result<(), (String, bool)> {
+    use sha1::{Digest, Sha1};
+    use std::io::Read;
+    let len = std::fs::metadata(path).map(|m| m.len()).map_err(|e| (e.to_string(), false))?;
+    if bytes != 0 && len < bytes {
+        return Err((format!("The download stopped early ({:.1} of {:.1} GB). Press Download again to carry on from where it got to.", len as f64 / 1e9, bytes as f64 / 1e9), false));
+    }
+    if bytes != 0 && len > bytes { return Err(("The file that came is bigger than it should be, so it was thrown away. Press Download to try again.".into(), true)); }
+    if sha1.is_empty() { return Ok(()); }
+    let mut f = std::fs::File::open(path).map_err(|e| (e.to_string(), false))?;
+    let (mut h, mut buf) = (Sha1::new(), vec![0u8; 1 << 20]);
+    loop {
+        let n = f.read(&mut buf).map_err(|e| (e.to_string(), false))?;
+        if n == 0 { break; }
+        h.update(&buf[..n]);
+    }
+    let got: String = h.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if got != sha1 { return Err(("The file did not match its checksum, so it was thrown away (it was damaged on the way). Press Download to try again.".into(), true)); }
+    Ok(())
+}
+
 pub async fn download_model(st: &AppState, url: &str, file: &str, cancel: &tokio::sync::Notify) -> Result<(), String> {
     let file = safe_file_name(file)?;
     if !url.starts_with("https://") {
@@ -222,6 +327,14 @@ pub async fn download_model(st: &AppState, url: &str, file: &str, cancel: &tokio
     }
     f.flush().await.map_err(|e| e.to_string())?;
     drop(f);
+    // a model from a list entry that has a known size and checksum is checked before it is kept (a cut-off download is kept to carry on; a damaged one is thrown away)
+    if let Some(p) = PRESETS.iter().find(|p| p.file == file && p.url == url && (p.bytes != 0 || !p.sha1.is_empty())) {
+        let (pp, bytes, sha1) = (part.clone(), p.bytes, p.sha1);
+        if let Err((msg, discard)) = tokio::task::spawn_blocking(move || verify_download(&pp, bytes, sha1)).await.map_err(|e| e.to_string())? {
+            if discard { let _ = tokio::fs::remove_file(&part).await; }
+            return Err(msg);
+        }
+    }
     tokio::fs::rename(&part, &final_path).await.map_err(|e| e.to_string())?;
     let _ = st.app.emit("dorms://model-progress", Progress { file: &file, downloaded, total: downloaded, done: true, error: None });
     Ok(())
@@ -461,6 +574,47 @@ pub async fn ensure_running(st: &AppState, model_file: &str, ctx: usize, gpu: bo
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_model_list_runs_from_light_to_heavy_and_the_communitys_models_are_checked_and_never_the_apps_pick() {
+        assert!(PRESETS.windows(2).all(|w| w[0].size_gb <= w[1].size_gb), "from the lightest to the heaviest");
+        let ids: Vec<&str> = PRESETS.iter().map(|p| p.id).collect();
+        for new in ["roleplaylake-7b", "lelantos-lamia-maid-7b", "omega-directive-12b", "solar-uncensored-luna-10b"] { assert!(ids.contains(&new), "{new} is in the list"); }
+        assert!(!ids.contains(&"llama-3.2-3b-archive"), "the extra Llama is not added a second time");
+        let mut seen = std::collections::HashSet::new();
+        for p in PRESETS {
+            assert!(seen.insert(p.id) && seen.insert(p.file), "unique ids and file names: {}", p.id);
+            assert!(p.url.starts_with("https://") && p.url.ends_with(p.file) && safe_file_name(p.file).is_ok(), "{}", p.id);
+            if !p.recommend {
+                assert!(p.url.starts_with("https://archive.org/download/a-collection-of-various-uncensored-ai-offline-ai-modules/"), "{}", p.id);
+                assert!(p.sha1.len() == 40 && p.sha1.chars().all(|c| c.is_ascii_hexdigit()) && p.bytes > 1_000_000_000, "a community model has its size and checksum: {}", p.id);
+                assert!(!p.note.is_empty() && p.note.contains("not made by this app"), "{}", p.id);
+                // the file size matches what the list says, to within rounding
+                assert!((p.bytes as f64 / 1e9 - p.size_gb as f64).abs() < 0.1, "{}: {} vs {}", p.id, p.bytes, p.size_gb);
+            }
+        }
+        // the app's own pick is never a community model, however much memory there is
+        let rec = PRESETS.iter().rev().find(|p| p.recommend && 1000 >= p.min_ram_gb).unwrap();
+        assert_eq!(rec.id, "mistral-nemo-12b");
+        assert!(PRESETS.iter().filter(|p| p.recommend).count() == 4);
+    }
+
+    #[test]
+    fn a_finished_download_is_checked_against_its_size_and_checksum() {
+        let dir = std::env::temp_dir().join(format!("dorms-dl-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("m.part");
+        std::fs::write(&f, b"hello world").unwrap();
+        let sha1 = "2aae6c35c94fcfb415dbe95f408b9ce91ee846ed";   // sha1 of "hello world"
+        assert!(verify_download(&f, 11, sha1).is_ok() && verify_download(&f, 0, "").is_ok() && verify_download(&f, 0, sha1).is_ok());
+        let short = verify_download(&f, 20, sha1).unwrap_err();
+        assert!(!short.1 && short.0.contains("stopped early"), "too short: kept, to carry on");
+        let long = verify_download(&f, 5, sha1).unwrap_err();
+        assert!(long.1, "too long: thrown away");
+        let bad = verify_download(&f, 11, "0000000000000000000000000000000000000000").unwrap_err();
+        assert!(bad.1 && bad.0.contains("checksum"), "a different checksum: thrown away");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     use super::*;
 
     #[test]
