@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
-use tauri::State;
+use tauri::{Manager, State};
 
 use crate::commands::{e, owner};
 use crate::db;
@@ -224,11 +224,14 @@ pub async fn emojigg_thumb(state: State<'_, Shared>, id: u64) -> R<String> {
     let ext = if item.animated { "gif" } else { "png" };
     let dir = cache_dir(&st).join("emojigg");
     let file = dir.join(format!("{id}.{ext}"));
-    if file.is_file() { return Ok(file.to_string_lossy().into_owned()); }
+    // The window may only show files from folders the asset scope lists (the app's own media folder is; this preview cache is not until now).
+    let allow = || { let _ = st.app.asset_protocol_scope().allow_directory(&dir, true); };
+    if file.is_file() { allow(); return Ok(file.to_string_lossy().into_owned()); }
     let bytes = download(&st, &item.image, MAX_PREVIEW_BYTES).await?;
     if crate::netpic::sniff(&bytes).is_none() { return Err("That isn't a picture.".into()); }
     std::fs::create_dir_all(&dir).map_err(e)?;
     std::fs::write(&file, bytes).map_err(e)?;
+    allow();
     Ok(file.to_string_lossy().into_owned())
 }
 
