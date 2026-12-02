@@ -6,6 +6,7 @@ import { errText } from "../lib/util";
 import { useStore } from "../store";
 import { useToast } from "./ui";
 import PictureLinkBox from "./PictureLinkBox";
+import EmojiGG from "./EmojiGG";
 
 const MAX = { emoji: 500, sticker: 300 };
 /** How many emoji and stickers the characters are told about at most (the same numbers as the app uses when it writes their prompt). */
@@ -27,7 +28,7 @@ export default function EmojiTab() {
   const [sel, setSel] = useState<string[]>([]), [anchor, setAnchor] = useState<string | null>(null);
   const [scope, setScope] = useState<string>("");                    // where new ones work: "" = everywhere, else a room id
   const [addKind, setAddKind] = useState<"emoji" | "sticker">("emoji");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false), [gg, setGg] = useState(false);
   const drag = useRef<{ ids: string[] } | { folder: string } | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -155,6 +156,7 @@ export default function EmojiTab() {
               {rooms.map((r) => <option key={r.id} value={r.id}>{pathName(rooms, r.id)}</option>)}
             </select></label>
           <button className="btn primary" disabled={busy || count(addKind) >= MAX[addKind]} data-testid="emoji-add" onClick={() => fileInput.current?.click()}>＋ Add files…</button>
+          <button className="btn" data-testid="emoji-gg-open" title="Look through emoji.gg and save what you like" onClick={() => setGg(true)}>🌐 Browse emoji.gg…</button>
           <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden data-testid="emoji-file" onChange={(e) => { void add(e.target.files); e.target.value = ""; }} />
         </div>
         <PictureLinkBox testid="emoji-link" busy={busy || count(addKind) >= MAX[addKind]} placeholder="…or copy one from a picture link (https://…)" onFile={async (f) => { await add([f]); }} />
@@ -216,6 +218,7 @@ export default function EmojiTab() {
           </div>
         )}
       </div>
+      {gg && <EmojiGG folderId={here} folderName={here ? byId.get(here)?.name : undefined} roomId={scope ? Number(scope) : null} onClose={() => setGg(false)} />}
       {chosen.length === 1 && <Detail key={chosen[0].id} it={chosen[0]} folders={folders} pathOf={pathOf} run={run} onGone={() => setSel([])} />}
       {chosen.length === 0 && shown.length > 0 && <div className="hint">Click a picture to edit it; Ctrl/Shift-click selects several. {filtering ? "" : "Drag pictures to put them in order, or onto a folder (or a step of the path above) to file them."}</div>}
     </div>

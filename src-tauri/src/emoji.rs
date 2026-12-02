@@ -82,41 +82,69 @@ pub fn list_emoji(state: State<'_, Shared>) -> R<Vec<EmojiOut>> {
 /// because a big animation takes a moment.
 #[tauri::command]
 pub async fn add_emoji(request: Request<'_>, state: State<'_, Shared>) -> R<EmojiOut> {
-    let kind = header(&request, "x-kind");
-    let file_name = header(&request, "x-file-name");
-    let room_raw = header(&request, "x-room-id");
     let (name_raw, meaning_raw) = (header(&request, "x-name"), header(&request, "x-meaning"));
-    let (folder_raw, tags_raw, credit_raw) = (header(&request, "x-folder-id"), header(&request, "x-tags"), header(&request, "x-credit"));
-    let bytes: Vec<u8> = raw_body(&request)?.to_vec();   // a copy, because the request can't be held across the wait below
-    let o = owner(&state)?;
+    let room_raw = header(&request, "x-room-id");
+    let room_id = if room_raw.trim().is_empty() { None } else { Some(room_raw.trim().parse::<i64>().map_err(|_| "That room doesn't exist any more.")?) };
+    let n = NewEmoji {
+        kind: header(&request, "x-kind"), file_name: header(&request, "x-file-name"), name_raw, meaning_raw, room_id,
+        folder_id: Some(header(&request, "x-folder-id")).filter(|f| !f.trim().is_empty()),
+        tags: header(&request, "x-tags").split(',').map(str::to_string).collect(), credit: header(&request, "x-credit"),
+        bytes: raw_body(&request)?.to_vec(),   // a copy, because the request can't be held across the wait inside
+        unique: false,
+    };
+    add_emoji_core(state.inner(), n).await
+}
+
+/// Everything needed to add one picture to the library.
+pub struct NewEmoji {
+    pub kind: String,
+    pub file_name: String,
+    pub name_raw: String,
+    pub meaning_raw: String,
+    pub room_id: Option<i64>,
+    pub folder_id: Option<String>,
+    pub tags: Vec<String>,
+    pub credit: String,
+    pub bytes: Vec<u8>,
+    /// True to make the name unique by adding a number when it is taken (instead of refusing), as when saving from emoji.gg.
+    pub unique: bool,
+}
+
+/// Makes the picture into an emoji or sticker (off the main thread) and adds it to the library, at the end, in the folder given if it is one of the person's.
+pub async fn add_emoji_core(st: &Shared, n: NewEmoji) -> R<EmojiOut> {
+    let o = owner(st)?;
+    let kind = n.kind;
     if kind != "emoji" && kind != "sticker" {
         return Err("Choose emoji or sticker.".into());
     }
     let (limit, what) = if kind == "emoji" { (MAX_EMOJI, "emoji") } else { (MAX_STICKERS, "stickers") };
-    let (kind_c, bytes_c) = (kind.clone(), bytes);
+    let (kind_c, bytes_c) = (kind.clone(), n.bytes);
     let (bytes, ext) = tauri::async_runtime::spawn_blocking(move || crate::emojiconv::to_emoji(&bytes_c, &kind_c)).await.map_err(e)??;
-    let stem = std::path::Path::new(&file_name).file_stem().and_then(|x| x.to_str()).unwrap_or("").to_string();
-    let wanted = if name_raw.trim().is_empty() { stem } else { name_raw };
-    let name = clean_name(&wanted).ok_or("Give it a name of 2 to 24 letters or numbers.")?;
-    let room_id = if room_raw.trim().is_empty() { None } else { Some(room_raw.trim().parse::<i64>().map_err(|_| "That room doesn't exist any more.")?) };
-    let db = state.db.lock().unwrap();
-    let room_id = check_room(&db, room_id, &o)?;
+    let stem = std::path::Path::new(&n.file_name).file_stem().and_then(|x| x.to_str()).unwrap_or("").to_string();
+    let wanted = if n.name_raw.trim().is_empty() { stem } else { n.name_raw };
+    let mut name = clean_name(&wanted).ok_or("Give it a name of 2 to 24 letters or numbers.")?;
+    let db = st.db.lock().unwrap();
+    let room_id = check_room(&db, n.room_id, &o)?;
     if db::list_emoji(&db, &o).map_err(e)?.iter().filter(|i| i.kind == kind).count() >= limit {
         return Err(format!("That's the limit: {limit} {what}. Remove one first."));
+    }
+    if n.unique {
+        let base: String = name.chars().take(21).collect();
+        let mut k = 2;
+        while db::emoji_name_taken(&db, &kind, &name, room_id, "", &o).map_err(e)? && k < 100 { name = format!("{base}_{k}"); k += 1; }
     }
     if db::emoji_name_taken(&db, &kind, &name, room_id, "", &o).map_err(e)? {
         return Err(format!("There is already {} called \"{name}\" {}.", if kind == "emoji" { "an emoji" } else { "a sticker" }, if room_id.is_some() { "in that room" } else { "that works everywhere" }));
     }
     let id = uid();
     let rel = format!("media/emoji-{id}.{ext}");
-    std::fs::write(state.data_dir.join(&rel), bytes).map_err(e)?;
-    // filed in the folder that was open (if it is one of this person's), at the end of the library
-    let folder_id = if folder_raw.trim().is_empty() { None } else { db::list_emoji_folders(&db, &o).map_err(e)?.into_iter().find(|f| f.id == folder_raw.trim()).map(|f| f.id) };
+    std::fs::write(st.data_dir.join(&rel), bytes).map_err(e)?;
+    // filed in the folder given (if it is one of this person's), at the end of the library
+    let folder_id = match n.folder_id { Some(f) => db::list_emoji_folders(&db, &o).map_err(e)?.into_iter().find(|x| x.id == f.trim()).map(|x| x.id), None => None };
     let pos = db::list_emoji(&db, &o).map_err(e)?.iter().map(|i| i.pos).max().map_or(0, |m| m + 1);
-    let tags: Vec<String> = tags_raw.split(',').map(str::to_string).collect();
-    let item = EmojiItem { id, kind, name, meaning: clean_meaning(&meaning_raw), file: rel, room_id, created_at: db::now(), folder_id, pos, tags: clean_tags(&tags), ai_hidden: false, credit: clean_credit(&credit_raw) };
+    let item = EmojiItem { id, kind, name, meaning: clean_meaning(&n.meaning_raw), file: rel, room_id, created_at: db::now(), folder_id, pos, tags: clean_tags(&n.tags), ai_hidden: false, credit: clean_credit(&n.credit) };
     db::save_emoji(&db, &item, &o).map_err(e)?;
-    Ok(out(&state, item))
+    Ok(out(st, item))
 }
 
 /// Rename it, change what it means, or change where it works (`room_id` empty = everywhere).
