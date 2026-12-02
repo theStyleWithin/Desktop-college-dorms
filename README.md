@@ -221,6 +221,8 @@ Grab a file from the [Releases](https://github.com/theStyleWithin/Desktop-colleg
 **Steam Deck**: use the AppImage in Desktop Mode. The Vulkan engine uses the Deck's GPU.
 
 First run: open **Settings → Models** and download a model (the app suggests one that fits your memory), or pick a cloud provider.
+
+The model list runs from the lightest to the heaviest: Llama 3.2 1B and 3B, Qwen 2.5 7B and Mistral Nemo 12B (the four the app picks from, marked ★ for your memory), plus four **community models** (tagged *community*) hosted on archive.org: RoleplayLake 7B, Lelantos Noro Lamia Maid 7B, The Omega Directive 12B and Solar Uncensored Luna 10.7B. The community models were not made by this app, their replies are not filtered, and the app never picks one for you; each is checked against its published size and checksum when it finishes downloading (a damaged file is thrown away, a cut-off one carries on when you press Download again), and you should check each model's own license before sharing anything made with it. They are large (6 to 9 GB) and need a strong computer. The phone offers only its own smaller models.
 Then create or import a character and start a chat.
 
 ## Limitations (please read)

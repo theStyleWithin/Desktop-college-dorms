@@ -438,6 +438,12 @@ try:
     nav("Settings")
     d.find_element(By.XPATH, "//button[contains(@class,'tab') and contains(., 'Models')]").click(); time.sleep(0.5)
     check("model manager lists the installed model", text_present("tiny.gguf"))
+    hw_ = invoke("hardware_info")
+    pre_ = hw_["presets"]
+    check("the model list runs from the lightest to the heaviest", [p_["size_gb"] for p_ in pre_] == sorted(p_["size_gb"] for p_ in pre_) and len(pre_) >= 8, str([(p_["id"], p_["size_gb"]) for p_ in pre_]))
+    comm_ = [p_ for p_ in pre_ if not p_["recommend"]]
+    check("the four community models are in it, with a note about who made them, and are never the app's own pick", sorted(p_["id"] for p_ in comm_) == ["lelantos-lamia-maid-7b", "omega-directive-12b", "roleplaylake-7b", "solar-uncensored-luna-10b"] and all("not made by this app" in p_["note"] and p_["url"].startswith("https://archive.org/download/") for p_ in comm_) and hw_["recommended"] not in [p_["id"] for p_ in comm_])
+    check("the model screen shows them with a community tag and their note", d.execute_script("return document.querySelectorAll('[data-testid=preset-community]').length") == 4 and d.execute_script("return document.querySelectorAll('[data-testid=preset-note]').length") == 4)
     d.find_element(By.XPATH, "//button[contains(., 'Use this')]").click()
     d.find_element(By.XPATH, "//button[contains(., 'Save settings')]").click(); time.sleep(0.8)
     shot("settings")

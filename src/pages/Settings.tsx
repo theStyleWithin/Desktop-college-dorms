@@ -229,8 +229,9 @@ function Models({ s, patch, onChanged }: { s: Settings; patch: (p: Partial<Setti
                 return (
                   <div className="preset" key={p.id}>
                     <div>
-                      <b>{p.label}</b> {hw.recommended === p.id && <span className="chip on">★ recommended</span>} <span className="tok">{p.size_gb} GB</span>
+                      <b>{p.label}</b> {hw.recommended === p.id && <span className="chip on">★ recommended</span>}{!p.recommend && <span className="chip" data-testid="preset-community">community</span>} <span className="tok">{p.size_gb} GB</span>
                       <div className="hint">{p.blurb}</div>
+                      {p.note ? <div className="hint" data-testid="preset-note" style={{ color: "var(--warn, #f4c76a)" }}>{p.note}</div> : null}
                       {active && <div className="bar" style={{ marginTop: 6 }}><div style={{ width: `${pct}%` }} /></div>}
                       {active && <div className="tok">{fmtBytes(pr.downloaded)}{pr.total ? ` of ${fmtBytes(pr.total)}` : ""}</div>}
                     </div>

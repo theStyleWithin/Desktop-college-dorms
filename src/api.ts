@@ -223,7 +223,7 @@ export interface Settings {
   deco: UserDeco;
 }
 
-export interface Preset { id: string; label: string; blurb: string; file: string; url: string; size_gb: number; min_ram_gb: number }
+export interface Preset { id: string; label: string; blurb: string; file: string; url: string; size_gb: number; min_ram_gb: number; /** one the app may pick as recommended */ recommend: boolean; /** a line about who made it, or "" */ note: string }
 export interface TransferStatus { phase: "idle" | "waiting" | "connected" | "sending" | "receiving" | "arrived" | "done" | "failed" | "cancelled" | ""; role: string; message: string; done: number; total: number; addr: string; code: string; qr_svg: string; expires_in: number; token: string | null; name: string; kind: string }
 /** One thing sent on its own over Wi-Fi: a character, persona, lorebook, note or saved prompt. */
 export interface SendItem { kind: "character" | "persona" | "lorebook" | "note" | "prompt"; id: string }
