@@ -924,3 +924,15 @@ html[data-deco-paused] *, html[data-deco-paused] *::before, html[data-deco-pause
 .gal-relocate:hover, .gal-relocate:focus-visible { background: var(--accent); color: #1a1426; }
 .gal-card .gal-relink { position: absolute; left: 6px; bottom: 6px; z-index: 2; }
 .gal-card .gal-missing { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 8px; font-size: .8rem; color: #fff; background: rgba(120,30,30,.8); }
+/* the Transform page */
+.transform-cols { display: grid; grid-template-columns: 240px minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1100px) { .transform-cols { grid-template-columns: 1fr; } }
+.transform-list { display: grid; gap: 10px; }
+.transform-items { display: grid; gap: 6px; }
+.transform-item { display: flex; gap: 10px; align-items: center; text-align: left; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: inherit; cursor: pointer; font: inherit; }
+.transform-item.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, var(--panel)); }
+.transform-item img, .transform-noimg { width: 40px; height: 40px; border-radius: 8px; object-fit: cover; flex: none; display: grid; place-items: center; background: var(--panel2); }
+.transform-item small { display: block; color: var(--muted); }
+.transform-pic { width: 72px; height: 72px; border-radius: 12px; object-fit: cover; }
+.transform-edit, .transform-test { display: grid; gap: 10px; }
+.transform-log { display: grid; gap: 8px; max-height: 44vh; min-height: 120px; overflow: auto; padding: 4px 2px; align-content: start; }

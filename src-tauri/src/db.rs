@@ -325,6 +325,25 @@ pub struct Note {
     pub updated_at: i64,
 }
 
+/// A Transform: a lightweight change a character can put on (and take off again) in a chat, without making a new character. It has a name (what they are
+/// called while transformed), an optional picture, and a description of who they become. `mode` is `blend` (they stay themselves, with this on top) or
+/// `become` (they are set aside for this one, which also takes less room in the prompt). One library serves every character.
+#[derive(Serialize, Deserialize, Clone, PartialEq, Debug, Default)]
+pub struct Transform {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+    #[serde(default)]
+    pub mode: String,
+    /// Path inside the data folder (`media/transform-*`), or "" for none.
+    #[serde(default)]
+    pub picture: String,
+    #[serde(default)]
+    pub created_at: i64,
+    #[serde(default)]
+    pub updated_at: i64,
+}
+
 /// A saved prompt: a piece of text kept to drop into a roleplay as a message (a mid-chat instruction, a style reminder...).
 #[derive(Serialize, Deserialize, Clone)]
 pub struct SavedPrompt {
@@ -666,6 +685,9 @@ pub fn open(path: &std::path::Path) -> R<Connection> {
          CREATE TABLE IF NOT EXISTS emoji_items(
             id TEXT PRIMARY KEY, profile_id TEXT, kind TEXT NOT NULL, name TEXT NOT NULL, meaning TEXT NOT NULL DEFAULT '', file TEXT NOT NULL,
             room_id INTEGER, created_at INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS transforms(
+            id TEXT PRIMARY KEY, profile_id TEXT, name TEXT NOT NULL, description TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'blend', picture TEXT NOT NULL DEFAULT '',
+            created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
          CREATE TABLE IF NOT EXISTS char_deco(
             id TEXT PRIMARY KEY, profile_id TEXT, plate TEXT NOT NULL DEFAULT 'none', bg TEXT NOT NULL DEFAULT '', wreath TEXT NOT NULL DEFAULT '',
             source TEXT NOT NULL DEFAULT 'ai', updated_at INTEGER NOT NULL);
@@ -916,6 +938,31 @@ pub fn valid_world(c: &Connection, world: Option<i64>, owner: &Owner) -> Option<
 
 fn world_books(c: &Connection, id: i64) -> Vec<String> {
     c.prepare("SELECT book_id FROM world_lorebooks WHERE world_id=?1 ORDER BY book_id").and_then(|mut s| s.query_map([id], |r| r.get(0)).map(|rows| rows.filter_map(|x| x.ok()).collect())).unwrap_or_default()
+}
+
+pub fn list_transforms(c: &Connection, owner: &Owner) -> R<Vec<Transform>> {
+    let mut s = c.prepare("SELECT id,name,description,mode,picture,created_at,updated_at FROM transforms WHERE profile_id IS ?1 ORDER BY name COLLATE NOCASE, created_at")?;
+    let rows = s.query_map([owner], |r| Ok(Transform { id: r.get(0)?, name: r.get(1)?, description: r.get(2)?, mode: r.get(3)?, picture: r.get(4)?, created_at: r.get(5)?, updated_at: r.get(6)? }))?;
+    Ok(rows.filter_map(|r| r.ok()).collect())
+}
+
+pub fn get_transform(c: &Connection, id: &str, owner: &Owner) -> R<Option<Transform>> {
+    Ok(list_transforms(c, owner)?.into_iter().find(|t| t.id == id))
+}
+
+pub fn save_transform(c: &Connection, t: &Transform, owner: &Owner) -> R<()> {
+    c.execute(
+        "INSERT INTO transforms(id,profile_id,name,description,mode,picture,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)
+         ON CONFLICT(id) DO UPDATE SET name=excluded.name, description=excluded.description, mode=excluded.mode, picture=excluded.picture, updated_at=excluded.updated_at
+         WHERE transforms.profile_id IS ?2",
+        params![t.id, owner, t.name, t.description, t.mode, t.picture, t.created_at, t.updated_at],
+    )?;
+    Ok(())
+}
+
+pub fn delete_transform(c: &Connection, id: &str, owner: &Owner) -> R<()> {
+    c.execute("DELETE FROM transforms WHERE id=?1 AND profile_id IS ?2", params![id, owner])?;
+    Ok(())
 }
 
 pub fn list_worlds(c: &Connection, owner: &Owner) -> R<Vec<World>> {
@@ -1948,6 +1995,7 @@ pub fn wipe_owner(c: &Connection, owner: &Owner) -> R<()> {
     c.execute("DELETE FROM gallery_comments WHERE profile_id IS ?1", [owner])?;
     c.execute("DELETE FROM deco_custom WHERE profile_id IS ?1", [owner])?;
     c.execute("DELETE FROM emoji_items WHERE profile_id IS ?1", [owner])?;
+    c.execute("DELETE FROM transforms WHERE profile_id IS ?1", [owner])?;
     c.execute("DELETE FROM playbooks WHERE profile_id IS ?1", [owner])?;
     c.execute("DELETE FROM shelf_folders WHERE profile_id IS ?1", [owner])?;
     c.execute("DELETE FROM shelf_items WHERE profile_id IS ?1", [owner])?;
@@ -1969,7 +2017,7 @@ pub fn wipe_owner(c: &Connection, owner: &Owner) -> R<()> {
 
 /// Turn the guest space into a named profile: its data moves over and the guest space starts fresh.
 pub fn claim_guest(c: &Connection, new_id: &str) -> R<()> {
-    for t in ["characters", "dorms", "chats", "rooms", "mechanics", "notes", "folders", "lorebooks", "personas", "decor", "prompts", "char_status", "char_deco", "view_folders", "gallery_comments", "deco_custom", "emoji_items", "worlds", "playbooks", "shelf_folders", "shelf_items"] {
+    for t in ["characters", "dorms", "chats", "rooms", "mechanics", "notes", "folders", "lorebooks", "personas", "decor", "prompts", "char_status", "char_deco", "transforms", "view_folders", "gallery_comments", "deco_custom", "emoji_items", "worlds", "playbooks", "shelf_folders", "shelf_items"] {
         c.execute(&format!("UPDATE {t} SET profile_id=?1 WHERE profile_id IS NULL"), [new_id])?;
     }
     let guest = settings_key(&None);

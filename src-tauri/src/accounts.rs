@@ -534,6 +534,9 @@ struct Data {
     /// Custom emoji and stickers (pictures travel in the archive's media folder).
     #[serde(default)]
     emoji: Vec<db::EmojiItem>,
+    /// The library of Transforms (their pictures travel in the archive's media folder).
+    #[serde(default)]
+    transforms: Vec<db::Transform>,
     /// Folders for lorebooks and playbooks, and what is in them.
     #[serde(default)]
     shelf_folders: Vec<crate::shelf::ShelfFolder>,
@@ -878,6 +881,23 @@ pub(crate) fn build_export(st: &AppState, o: &Owner) -> R<(Vec<u8>, ExportInfo, 
             }
         }
     }
+    // the Transforms travel with their pictures
+    let mut transforms = db::list_transforms(&st.db.lock().unwrap(), o).map_err(e)?;
+    for t in transforms.iter_mut() {
+        if t.picture.is_empty() { continue; }
+        let base = std::path::Path::new(&t.picture).file_name().and_then(|n| n.to_str()).unwrap_or("").to_string();
+        match std::fs::read(st.data_dir.join(&t.picture)) {
+            Ok(bytes) if safe_media_name(&base) => {
+                if seen.insert(base.clone()) {
+                    zip.start_file(format!("media/{base}"), stored).map_err(e)?;
+                    zip.write_all(&bytes).map_err(e)?;
+                    media_count += 1;
+                }
+                t.picture = format!("media/{base}");
+            }
+            _ => t.picture.clear(),
+        }
+    }
     // a world's cover picture travels with it
     for w in worlds.iter_mut() {
         if w.cover.is_empty() { continue; }
@@ -915,7 +935,7 @@ pub(crate) fn build_export(st: &AppState, o: &Owner) -> R<(Vec<u8>, ExportInfo, 
     };
     let deco_custom = db::list_custom_deco(&st.db.lock().unwrap(), o).map_err(e)?;
     let gallery_comments = db::all_gallery_comments(&st.db.lock().unwrap(), o).map_err(e)?;
-    let data = Data { gallery_comments, deco_custom, settings: exported_settings, characters: media_chars, dorms, chats, messages, rooms, mechanics, chat_mechanics, notes, folders, lorebooks, personas, decor, prompts, char_deco, emoji, worlds, playbooks, chat_playbooks, shelf_folders, shelf_items, profile_avatar };
+    let data = Data { gallery_comments, deco_custom, settings: exported_settings, characters: media_chars, dorms, chats, messages, rooms, mechanics, chat_mechanics, notes, folders, lorebooks, personas, decor, prompts, char_deco, emoji, transforms, worlds, playbooks, chat_playbooks, shelf_folders, shelf_items, profile_avatar };
     zip.start_file("manifest.json", deflated).map_err(e)?;
     zip.write_all(&serde_json::to_vec_pretty(&manifest).map_err(e)?).map_err(e)?;
     zip.start_file("data.json", deflated).map_err(e)?;
@@ -1060,6 +1080,7 @@ fn remove_owner_data(st: &AppState, o: &Owner) -> R<()> {
         if let Some(pid) = o { files.extend(db::get_profile_avatar(&db, pid).map(|(f, _)| f)); }
         files.extend(db::list_rooms(&db, o).map_err(e)?.into_iter().flat_map(|r| r.backdrop.strip_prefix("file:").map(str::to_string).into_iter().chain(Some(r.music).filter(|m| !m.is_empty())).chain(Some(r.model).filter(|m| !m.is_empty())).chain(r.gallery.into_iter().map(|g| g.file))));
         files.extend(db::list_worlds(&db, o).map_err(e)?.into_iter().filter(|w| !w.cover.is_empty()).map(|w| w.cover));
+        files.extend(db::list_transforms(&db, o).map_err(e)?.into_iter().filter(|t| !t.picture.is_empty()).map(|t| t.picture));
         files.extend(db::list_dorms(&db, o).map_err(e)?.into_iter().filter(|d| !d.music.is_empty()).map(|d| d.music));
         files.extend(db::list_decor(&db, o).map_err(e)?.into_iter().map(|d| d.file));
         files.extend(db::list_emoji(&db, o).map_err(e)?.into_iter().map(|d| d.file));
@@ -1512,6 +1533,30 @@ fn perform_import(st: &AppState, parsed: Parsed, handle: String, display: String
             let Some(cid) = char_map.get(&d.character_id) else { continue };
             let (plate, bg, wreath) = crate::deco::clean_look(&d.plate, &d.bg, &d.wreath);
             db::save_char_deco(&db, &db::CharDeco { character_id: cid.clone(), plate, bg, wreath, source: if d.source == "user" { "user".into() } else { "ai".into() }, updated_at: db::now() }, &o).map_err(e)?;
+        }
+        // the Transforms: cleaned like new ones, with their pictures under fresh names
+        {
+            let mut have: Vec<String> = db::list_transforms(&db, &o).map_err(e)?.into_iter().map(|t| t.name.to_lowercase()).collect();
+            for t in parsed.data.transforms.iter().take(crate::transform::MAX_TRANSFORMS) {
+                let Some(mut name) = crate::transform::clean_name(&t.name) else { continue };
+                let Some(description) = crate::transform::clean_description(&t.description) else { continue };
+                let mut k = 2;
+                while have.contains(&name.to_lowercase()) && k < 100 { name = format!("{} {k}", name.chars().take(36).collect::<String>()); k += 1; }
+                have.push(name.to_lowercase());
+                let id = uid();
+                let mut picture = String::new();
+                if let Some(base) = t.picture.strip_prefix("media/").filter(|b| safe_media_name(b)) {
+                    let ext = std::path::Path::new(base).extension().and_then(|x| x.to_str()).unwrap_or("").to_lowercase();
+                    if let (true, Some(bytes)) = (["png", "jpg", "jpeg", "webp", "gif"].contains(&ext.as_str()), parsed.media.get(base)) {
+                        let rel = format!("media/transform-{id}-{}.{ext}", db::now());
+                        let abs = st.data_dir.join(&rel);
+                        std::fs::write(&abs, bytes).map_err(e)?;
+                        written.push(abs);
+                        picture = rel;
+                    }
+                }
+                db::save_transform(&db, &db::Transform { id, name, description, mode: crate::transform::clean_mode(&t.mode), picture, created_at: db::now(), updated_at: db::now() }, &o).map_err(e)?;
+            }
         }
         // custom emoji and stickers: pictures only, fresh names, valid names, within the limits; a room that didn't come along means "everywhere"
         {

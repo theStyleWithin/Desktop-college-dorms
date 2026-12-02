@@ -1427,6 +1427,43 @@ try:
     sl_id_ = [p_["id"] for p_ in invoke("session_state")["profiles"] if p_["handle"] == "Slimmer"]
     if sl_id_:
         invoke("sign_in", {"profileId": sl_id_[0], "passcode": None}); invoke("delete_profile", {"confirm": "slimmer"}); invoke("sign_in", {"profileId": None}); reload_ui(); time.sleep(0.8)
+    # Transform: a library of lightweight changes, tried out on Tokenator
+    nav("Settings"); time.sleep(0.4); reload_ui(); time.sleep(1.0)
+    navs_ = d.execute_script("return [...document.querySelectorAll('button[data-nav]')].map(b=>b.dataset.nav)")
+    check("the side bar has a Transform page right under Tokenator", "transform" in navs_ and navs_.index("transform") == navs_.index("tokenator") + 1, str(navs_))
+    t1_ = invoke("save_transform", {"transform": {"id": "", "name": "  Pirate   Captain ", "description": "  A loud pirate.\r\n\r\nLoves rum.  ", "mode": "weird"}})
+    check("a Transform is saved cleaned up, in the 'stay themselves' mode unless told otherwise", t1_["name"] == "Pirate Captain" and t1_["description"] == "A loud pirate.\n\nLoves rum." and t1_["mode"] == "blend" and t1_["picture"] == "", str(t1_))
+    check("a Transform needs a name and a description, and names aren't repeated", "name" in (inv_err("save_transform", {"transform": {"id": "", "name": " ", "description": "x", "mode": "blend"}}) or "").lower() and "who they become" in (inv_err("save_transform", {"transform": {"id": "", "name": "Empty", "description": "  ", "mode": "blend"}}) or "") and "already" in (inv_err("save_transform", {"transform": {"id": "", "name": "pirate captain", "description": "x", "mode": "blend"}}) or ""))
+    t1b_ = invoke("save_transform", {"transform": {"id": t1_["id"], "name": "Pirate Captain", "description": "A calm pirate.", "mode": "become"}})
+    check("a Transform can be changed", t1b_["id"] == t1_["id"] and t1b_["description"] == "A calm pirate." and t1b_["mode"] == "become" and len(invoke("list_transforms")) == 1)
+    pic_t_ = invoke_file("set_transform_picture", os.path.join(FIX, "avatar.gif"), {"x-transform-id": t1_["id"], "x-file-name": "x.png"})
+    check("a picture can be added (what it is comes from its bytes)", pic_t_["picture"].startswith("media/transform-") and pic_t_["picture"].endswith(".gif") and os.path.isfile(pic_t_["picture_path"]), str(pic_t_)[:200])
+    check("only a picture is accepted, and only for a Transform that exists", "PNG, JPG" in (inv_err_file("set_transform_picture", os.path.join(FIX, "loose.json"), {"x-transform-id": t1_["id"], "x-file-name": "x.json"}) or "") and "Save the Transform first" in (inv_err_file("set_transform_picture", os.path.join(FIX, "avatar.gif"), {"x-transform-id": "nope", "x-file-name": "x.gif"}) or ""))
+    tprov_ = invoke("get_settings")
+    set_provider(provider="openai", openai_base_url="http://127.0.0.1:18999/v1", openai_model="fake-model")
+    seen["pieces"] = ["Arr, ", "matey!"]
+    tt_ = invoke("transform_test", {"transform": {"id": "", "name": "Pirate Captain", "description": "A loud pirate who loves rum.", "mode": "blend"}, "messages": [{"role": "user", "text": "Who are you?", "attached": 0, "images": []}]})
+    tsys_ = seen["body"]["messages"][0]["content"]
+    check("Tokenator plays a Transform that has not been saved, told its name and who they become", tt_["reply"] == "Arr, matey!" and "test subject" in tsys_ and "Pirate Captain" in tsys_ and "A loud pirate who loves rum." in tsys_ and seen["body"]["messages"][-1]["content"] == "Who are you?")
+    check("a test needs something to play", "who they become" in (inv_err("transform_test", {"transform": {"id": "", "name": "x", "description": " ", "mode": "blend"}, "messages": [{"role": "user", "text": "hi", "attached": 0, "images": []}]}) or "").lower())
+    nav("Transform"); time.sleep(1.0)
+    check("the Transform page lists the library, with the editor and the Tokenator test beside it", d.execute_script("return !!document.querySelector('[data-transform=\"Pirate Captain\"]') && !!document.querySelector('[data-testid=transform-edit]') && !!document.querySelector('[data-testid=transform-test]')") and d.execute_script("return document.querySelector('[data-testid=transform-name]').value") == "Pirate Captain")
+    set_value("[data-testid=transform-desc]", "A loud pirate who loves rum, edited just now."); time.sleep(0.3)
+    set_value("[data-testid=transform-say]", "Ahoy!"); d.execute_script("document.querySelector('[data-testid=transform-send]').click()"); time.sleep(3.0)
+    check("the test chat shows Tokenator answering as the Transform, using what is in the editor now (saved or not)", d.execute_script("return [...document.querySelectorAll('[data-testid=transform-log] [data-role=assistant]')].some(x=>x.textContent.includes('Arr, matey!'))") and "edited just now" in seen["body"]["messages"][0]["content"])
+    d.execute_script("document.querySelector('[data-testid=transform-save]').click()"); time.sleep(1.0)
+    check("Save changes saves it", invoke("list_transforms")[0]["description"] == "A loud pirate who loves rum, edited just now.")
+    d.execute_script("document.querySelector('[data-testid=transform-new]').click()"); time.sleep(0.4)
+    d.execute_script("document.querySelector('[data-example=\"Tiny Dragon\"]').click()"); time.sleep(0.4)
+    d.execute_script("document.querySelector('[data-testid=transform-save]').click()"); time.sleep(1.0)
+    check("an example can be the start of a new Transform", [t["name"] for t in invoke("list_transforms")] == ["Pirate Captain", "Tiny Dragon"])
+    seen["pieces"] = None
+    set_provider(provider=tprov_["provider"], openai_base_url=tprov_["openai_base_url"], openai_model=tprov_["openai_model"])
+    old_pic_ = pic_t_["picture_path"]
+    d.execute_script("window.confirm=()=>true; document.querySelector('[data-transform=\"Pirate Captain\"]').click()"); time.sleep(0.4)
+    d.execute_script("document.querySelector('[data-testid=transform-delete]').click()"); time.sleep(1.0)
+    check("deleting a Transform removes it and its picture", [t["name"] for t in invoke("list_transforms")] == ["Tiny Dragon"] and not os.path.exists(old_pic_))
+    for t_ in invoke("list_transforms"): invoke("delete_transform", {"id": t_["id"]})
     # Add to Steam (against the pretend Steam folder)
     sv_ = invoke("steam_status")
     check("Steam is found, with its accounts (named when Steam knows the name)", sv_["supported"] and sv_["found"] and sv_["running"] is False and [(u_["id"], u_["name"]) for u_ in sv_["users"]] == [("12345", "Bobby"), ("67890", "")] and not any(u_["added"] for u_ in sv_["users"]), str(sv_))
