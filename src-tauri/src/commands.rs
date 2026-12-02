@@ -1256,6 +1256,12 @@ async fn run_generation(
         }
         card
     };
+    // a Transform a character is wearing in this chat changes who they are for this prompt only (the saved character is not touched)
+    let worn = db::list_chat_transforms(&st.db.lock().unwrap(), chat_id).unwrap_or_default();
+    let mut speaker_card = speaker_card;
+    let mut others = others;
+    if let Some(t) = worn.iter().find(|t| t.character_id == speaker_id) { crate::transform::apply(&mut speaker_card, t); }
+    for (id, card) in others.iter_mut() { if let Some(t) = worn.iter().find(|t| &t.character_id == id) { crate::transform::apply(card, t); } }
     let prompt = build_prompt(&PromptInput {
         speaker_id: &speaker_id,
         speaker: &speaker_card,

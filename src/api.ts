@@ -229,6 +229,8 @@ export interface TransferStatus { phase: "idle" | "waiting" | "connected" | "sen
 export interface SendItem { kind: "character" | "persona" | "lorebook" | "note" | "prompt"; id: string }
 export interface ArrivedItem { kind: string; name: string; detail: string }
 export interface SteamStatus { supported: boolean; found: boolean; running: boolean | null; users: { id: string; name: string; added: boolean }[]; exe: string }
+/** What a character is wearing in one chat (a copy of the Transform as it was put on). */
+export interface ChatTransform { character_id: string; name: string; description: string; mode: "blend" | "become"; transform_id: string }
 /** A Transform: a lightweight change any character can put on in a chat (a name, a picture, who they become). */
 export interface Transform { id: string; name: string; description: string; mode: "blend" | "become"; picture: string; created_at: number; updated_at: number; /** where the picture is */ picture_path?: string | null }
 export interface PhoneOption { id: string; label: string; size_gb: number; min_ram_gb: number; fits: boolean; note: string | null }
@@ -338,6 +340,9 @@ export const api = {
   listTransforms: () => invoke<Transform[]>("list_transforms"),
   saveTransform: (t: { id: string; name: string; description: string; mode: string }) => invoke<Transform>("save_transform", { transform: t }),
   deleteTransform: (id: string) => invoke<void>("delete_transform", { id }),
+  chatTransforms: (chatId: number) => invoke<ChatTransform[]>("chat_transforms", { chatId }),
+  clearChatTransform: (chatId: number, characterId: string) => invoke<boolean>("clear_chat_transform", { chatId, characterId }),
+  transformCommand: (chatId: number, text: string) => invoke<{ message: string; changed: boolean }>("transform_command", { chatId, text }),
   setTransformPicture: async (id: string, file: File) => bin("set_transform_picture", new Uint8Array(await file.arrayBuffer()), { "x-transform-id": id, "x-file-name": enc(file.name) }) as Promise<Transform>,
   clearTransformPicture: (id: string) => invoke<Transform>("clear_transform_picture", { id }),
   transformTest: (t: { id: string; name: string; description: string; mode: string }, messages: { role: string; text: string; attached: number; images: string[] }[]) => invoke<{ reply: string }>("transform_test", { transform: t, messages }),

@@ -936,3 +936,6 @@ html[data-deco-paused] *, html[data-deco-paused] *::before, html[data-deco-pause
 .transform-pic { width: 72px; height: 72px; border-radius: 12px; object-fit: cover; }
 .transform-edit, .transform-test { display: grid; gap: 10px; }
 .transform-log { display: grid; gap: 8px; max-height: 44vh; min-height: 120px; overflow: auto; padding: 4px 2px; align-content: start; }
+
+.worn-bar { display: flex; flex-wrap: wrap; gap: 8px; padding: 6px 16px; border-bottom: 1px solid var(--line); }
+.worn-chip { display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 13px; background: color-mix(in srgb, var(--accent) 14%, var(--panel)); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); }

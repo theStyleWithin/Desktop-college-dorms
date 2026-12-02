@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  api, displayName, mediaUrl, musicUrl, onAutoStopped, onGen, tagline, type Character, type Chat, type ChatKind, type Message, type TurnMode,
+  api, displayName, mediaUrl, musicUrl, onAutoStopped, onGen, tagline, type Character, type Chat, type ChatKind, type ChatTransform, type Message, type TurnMode,
   galleryUrl, onNovel, type MediaKind, type NovelStatus, type Playbook,
 } from "../api";
 import Art from "../components/Art";
@@ -204,11 +204,21 @@ export default function ChatPage({ initialChatId }: { initialChatId?: number }) 
   useEffect(() => { const u = onNovel((e) => { if (e.chat_id !== selected) return; setNovelNote(e.state === "waiting" ? e.detail : ""); loadNovel(); }); return () => { void u.then((f) => f()); }; }, [selected, loadNovel]);
   const onScrollMsgs = () => { const el = scroller.current; if (!el) return; const gap = el.scrollHeight - el.scrollTop - el.clientHeight; readingAbove.current = gap > 24; setAway(novelRef.current && gap > 24); };
 
+  // Transforms the characters are wearing in this chat (/transform puts one on, the chips under the title take it off)
+  const [worn, setWorn] = useState<ChatTransform[]>([]);
+  const loadWorn = useCallback(() => { if (selected != null) api.chatTransforms(selected).then(setWorn).catch(() => setWorn([])); else setWorn([]); }, [selected]);
+  useEffect(() => { loadWorn(); }, [loadWorn]);
   const [listening, setListening] = useState(false);
   const sendText = async (raw: string) => {
     if (!chat) return;
     const t = raw.trim();
     if (busy) return;
+    const cmd = /^\/transform(?:\s+([\s\S]*))?$/i.exec(t);
+    if (cmd) {
+      try { const r = await api.transformCommand(chat.id, cmd[1] ?? ""); toast(r.message, r.changed ? "ok" : "info"); if (r.changed) setText(""); loadWorn(); }
+      catch (e) { toast(errText(e), "err"); }
+      return;
+    }
     if (!t && chat.kind === "dm") return;
     try {
       if (t) {
@@ -420,6 +430,19 @@ export default function ChatPage({ initialChatId }: { initialChatId?: number }) 
               </div>
               {worldBrings && <div className="hint" data-testid="world-brings" style={{ flexBasis: "100%" }}>🌍 {worldBrings}</div>}
             </header>
+            {worn.length > 0 && (
+              <div className="worn-bar" data-testid="worn-bar" aria-label="Transformed characters">
+                {worn.map((w) => {
+                  const who = byId.get(w.character_id);
+                  return (
+                    <span key={w.character_id} className="worn-chip" data-worn={w.name} title={w.description}>
+                      🦋 {who ? displayName(who) : "?"} is <b>{w.name}</b>
+                      <button className="linklike" aria-label={`Change ${who ? displayName(who) : "them"} back`} onClick={() => api.clearChatTransform(chat.id, w.character_id).then(loadWorn).catch((e) => toast(errText(e), "err"))}>change back</button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
 
             {phone ? (
               <PhoneView msgs={msgs} live={live} members={members} userName={me.name} busy={busy} text={text} setText={setText} send={send} stop={stop} nameOf={nameOf} onExit={() => patchChat({ style: "chat" })} />

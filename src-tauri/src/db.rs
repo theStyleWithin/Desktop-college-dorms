@@ -688,6 +688,9 @@ pub fn open(path: &std::path::Path) -> R<Connection> {
          CREATE TABLE IF NOT EXISTS transforms(
             id TEXT PRIMARY KEY, profile_id TEXT, name TEXT NOT NULL, description TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'blend', picture TEXT NOT NULL DEFAULT '',
             created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+         CREATE TABLE IF NOT EXISTS chat_transforms(
+            chat_id INTEGER NOT NULL, character_id TEXT NOT NULL, name TEXT NOT NULL, description TEXT NOT NULL, mode TEXT NOT NULL DEFAULT 'blend', transform_id TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY(chat_id, character_id));
          CREATE TABLE IF NOT EXISTS char_deco(
             id TEXT PRIMARY KEY, profile_id TEXT, plate TEXT NOT NULL DEFAULT 'none', bg TEXT NOT NULL DEFAULT '', wreath TEXT NOT NULL DEFAULT '',
             source TEXT NOT NULL DEFAULT 'ai', updated_at INTEGER NOT NULL);
@@ -1755,6 +1758,7 @@ pub fn touch_chat(c: &Connection, id: i64) -> R<()> {
 }
 
 pub fn delete_chat(c: &Connection, id: i64, owner: &Owner) -> R<()> {
+    let _ = c.execute("DELETE FROM chat_transforms WHERE chat_id=?1 AND EXISTS(SELECT 1 FROM chats WHERE id=?1 AND profile_id IS ?2)", params![id, owner]);
     c.execute("DELETE FROM chats WHERE id=?1 AND profile_id IS ?2", params![id, owner])?;
     Ok(())
 }
@@ -2635,4 +2639,21 @@ mod tests {
         delete_world(&c, w1.id, &a).unwrap();
         assert!(get_world(&c, w1.id, &a).unwrap().is_none() && get(r1.id).world_id.is_none() && get_room(&c, r1.id, &a).unwrap().is_some(), "its rooms are not deleted, only no longer in a world");
     }
+}
+
+/// What a character is wearing in one chat: a copy of the Transform as it was put on, so changing or deleting the saved one later does not change a chat that is already using it.
+#[derive(Clone, Debug, Serialize, Deserialize, Default, PartialEq)]
+pub struct ChatTransform { pub character_id: String, pub name: String, pub description: String, pub mode: String, #[serde(default)] pub transform_id: String }
+
+pub fn list_chat_transforms(c: &Connection, chat_id: i64) -> R<Vec<ChatTransform>> {
+    let mut s = c.prepare("SELECT character_id, name, description, mode, transform_id FROM chat_transforms WHERE chat_id=?1 ORDER BY rowid")?;
+    let rows = s.query_map([chat_id], |r| Ok(ChatTransform { character_id: r.get(0)?, name: r.get(1)?, description: r.get(2)?, mode: r.get(3)?, transform_id: r.get(4)? }))?;
+    Ok(rows.filter_map(|r| r.ok()).collect())
+}
+pub fn set_chat_transform(c: &Connection, chat_id: i64, t: &ChatTransform) -> R<()> {
+    c.execute("INSERT OR REPLACE INTO chat_transforms(chat_id, character_id, name, description, mode, transform_id) VALUES(?1,?2,?3,?4,?5,?6)", params![chat_id, t.character_id, t.name, t.description, t.mode, t.transform_id])?;
+    Ok(())
+}
+pub fn clear_chat_transform(c: &Connection, chat_id: i64, character_id: &str) -> R<bool> {
+    Ok(c.execute("DELETE FROM chat_transforms WHERE chat_id=?1 AND character_id=?2", params![chat_id, character_id])? > 0)
 }

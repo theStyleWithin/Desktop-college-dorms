@@ -155,6 +155,104 @@ pub async fn transform_test(state: State<'_, Shared>, transform: TransformIn, me
     Ok(json!({ "reply": reply }))
 }
 
+// ---- wearing a Transform in a chat -------------------------------------------------------------------------------------------------------------------
+
+/// How a worn Transform changes the card used for the prompt (never the saved character). "blend" keeps who they are and adds the Transform on top;
+/// "become" sets their own description and personality aside, which also takes less room. Their name, memories (the chat) and examples stay.
+pub fn apply(card: &mut dorms_core::CharacterData, t: &db::ChatTransform) {
+    let who = format!("Right now {{{{char}}}} has been transformed into: {}. {}", t.name, t.description);
+    if t.mode == "become" {
+        card.description = who;
+        card.personality.clear();
+    } else if card.description.trim().is_empty() {
+        card.description = who;
+    } else {
+        card.description = format!("{}\n\n{}", card.description.trim_end(), who);
+    }
+}
+
+/// Splits "/transform <character> <what>" (the text after the command): the character is the longest of the chat's names that the text starts with
+/// (names can have spaces); with a one-to-one chat the character can be left out.
+pub fn split_target<'a>(text: &'a str, members: &[(String, String)]) -> Option<(String, &'a str)> {
+    let t = text.trim();
+    let lower = t.to_lowercase();
+    let mut best: Option<(&String, usize)> = None;
+    for (id, name) in members {
+        let n = name.trim().to_lowercase();
+        if n.is_empty() || !lower.starts_with(&n) { continue; }
+        let rest = &lower[n.len()..];
+        if !(rest.is_empty() || rest.starts_with(char::is_whitespace) || rest.starts_with(':') || rest.starts_with(',')) { continue; }
+        if best.map_or(true, |(_, l)| n.len() > l) { best = Some((id, n.len())); }
+    }
+    match best {
+        Some((id, len)) => Some((id.clone(), t[len..].trim_start_matches(|c: char| c.is_whitespace() || c == ':' || c == ',').trim())),
+        None if members.len() == 1 => Some((members[0].0.clone(), t)),
+        None => None,
+    }
+}
+
+pub fn is_revert(rest: &str) -> bool {
+    matches!(rest.trim().to_lowercase().trim_end_matches('.'), "off" | "reset" | "back" | "normal" | "revert" | "clear" | "none" | "myself" | "themselves")
+}
+
+#[derive(Serialize)]
+pub struct CommandOut { pub message: String, pub changed: bool }
+
+#[tauri::command]
+pub fn chat_transforms(state: State<'_, Shared>, chat_id: i64) -> R<Vec<db::ChatTransform>> {
+    let o = owner(&state)?;
+    let db = state.db.lock().unwrap();
+    db::get_chat(&db, chat_id, &o).map_err(e)?.ok_or("Chat not found.")?;
+    db::list_chat_transforms(&db, chat_id).map_err(e)
+}
+
+#[tauri::command]
+pub fn clear_chat_transform(state: State<'_, Shared>, chat_id: i64, character_id: String) -> R<bool> {
+    let o = owner(&state)?;
+    let db = state.db.lock().unwrap();
+    db::get_chat(&db, chat_id, &o).map_err(e)?.ok_or("Chat not found.")?;
+    db::clear_chat_transform(&db, chat_id, &character_id).map_err(e)
+}
+
+/// Puts a Transform on someone in a chat, or takes it off again: `text` is what followed `/transform`, i.e. "<character> <saved Transform's name, or a description>"
+/// or "<character> off". Nothing is sent to the model, and nothing changes on the saved character.
+#[tauri::command]
+pub fn transform_command(state: State<'_, Shared>, chat_id: i64, text: String) -> R<CommandOut> {
+    let o = owner(&state)?;
+    let db = state.db.lock().unwrap();
+    let chat = db::get_chat(&db, chat_id, &o).map_err(e)?.ok_or("Chat not found.")?;
+    let mut members: Vec<(String, String)> = vec![];
+    for id in &chat.character_ids { if let Some(c) = db::get_character(&db, id, &o).map_err(e)? { members.push((id.clone(), c.card.name.clone())); } }
+    if members.is_empty() { return Err("This chat has no characters to transform.".into()); }
+    let worn = db::list_chat_transforms(&db, chat_id).map_err(e)?;
+    let name_of = |id: &str| members.iter().find(|(i, _)| i == id).map(|(_, n)| n.clone()).unwrap_or_default();
+    if text.trim().is_empty() {
+        let msg = if worn.is_empty() { "No one is transformed here. Use /transform <character> <a saved Transform's name, or a description of who they become>, and /transform <character> off to change back.".to_string() }
+            else { format!("Transformed here: {}.", worn.iter().map(|t| format!("{} is {}", name_of(&t.character_id), t.name)).collect::<Vec<_>>().join(", ")) };
+        return Ok(CommandOut { message: msg, changed: false });
+    }
+    let Some((id, rest)) = split_target(&text, &members) else {
+        return Err(format!("Say who to transform first: /transform <character> <what>. In this chat: {}.", members.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ")));
+    };
+    let who = name_of(&id);
+    if rest.is_empty() { return Err(format!("Say what {who} turns into: a saved Transform's name, or a description. Or \"off\" to change back.")); }
+    if is_revert(rest) {
+        let was = db::clear_chat_transform(&db, chat_id, &id).map_err(e)?;
+        return Ok(CommandOut { message: if was { format!("{who} is themselves again.") } else { format!("{who} wasn't transformed.") }, changed: was });
+    }
+    let saved = db::list_transforms(&db, &o).map_err(e)?.into_iter().find(|t| t.name.eq_ignore_ascii_case(rest));
+    let t = match saved {
+        Some(t) => db::ChatTransform { character_id: id.clone(), name: t.name, description: t.description, mode: t.mode, transform_id: t.id },
+        None => {
+            let description = clean_description(rest).ok_or("Say what they turn into.")?;
+            let name = clean_name(&description.split_whitespace().take(4).collect::<Vec<_>>().join(" ")).unwrap_or_else(|| "Something new".into());
+            db::ChatTransform { character_id: id.clone(), name, description, mode: "blend".into(), transform_id: String::new() }
+        }
+    };
+    db::set_chat_transform(&db, chat_id, &t).map_err(e)?;
+    Ok(CommandOut { message: format!("{who} is now {}.", t.name), changed: true })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,5 +273,22 @@ mod tests {
         let s = test_system("Pirate Captain", "Loud, loves the sea.", "blend");
         assert!(s.contains("test subject") && s.contains("Pirate Captain") && s.contains("Loud, loves the sea.") && s.contains("still themselves underneath") && s.contains("(OOC)"));
         assert!(test_system("A", "b", "become").contains("completely this character"));
+    }
+
+    #[test]
+    fn a_worn_transform_changes_the_prompt_card_only_and_the_target_is_found_by_name() {
+        let mut c = dorms_core::CharacterData::default();
+        c.description = "A shy student.".into(); c.personality = "quiet".into();
+        let t = db::ChatTransform { character_id: "a".into(), name: "Pirate".into(), description: "Loud.".into(), mode: "blend".into(), transform_id: String::new() };
+        let mut b = c.clone(); apply(&mut b, &t);
+        assert!(b.description.starts_with("A shy student.") && b.description.contains("transformed into: Pirate. Loud.") && b.personality == "quiet");
+        let mut m = c.clone(); apply(&mut m, &db::ChatTransform { mode: "become".into(), ..t.clone() });
+        assert!(!m.description.contains("shy") && m.description.contains("Pirate") && m.personality.is_empty());
+        let members = vec![("1".to_string(), "Mira".to_string()), ("2".to_string(), "Mira Jones".to_string())];
+        assert_eq!(split_target("Mira Jones a tiny dragon", &members), Some(("2".into(), "a tiny dragon")));
+        assert_eq!(split_target("mira: off", &members), Some(("1".into(), "off")));
+        assert_eq!(split_target("Miranda off", &members), None);
+        assert_eq!(split_target("a tiny dragon", &[("1".to_string(), "Mira".to_string())]), Some(("1".into(), "a tiny dragon")));
+        assert!(is_revert("Off.") && is_revert(" back ") && !is_revert("a dragon"));
     }
 }
