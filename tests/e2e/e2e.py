@@ -1489,7 +1489,7 @@ try:
     check("'become' sets their own description aside", "transformed into: Pirate Captain. A swaggering pirate captain." in sp_ and md_.strip()[:30] not in sp_)
     invoke("delete_transform", {"id": pc_["id"]})
     check("deleting the saved Transform does not change a chat that is already wearing it", [w["name"] for w in invoke("chat_transforms", {"chatId": tc_["id"]})] == ["Pirate Captain"])
-    nav("Dorms"); time.sleep(0.6)
+    reload_ui(); nav("Dorms"); time.sleep(0.8)
     d.find_element(By.XPATH, "//button[contains(@class,'it') and contains(., 'Transform chat')]").click(); time.sleep(0.8)
     check("the chat shows who is transformed, with a way back", d.execute_script("const w=document.querySelector('[data-testid=worn-bar] [data-worn=\"Pirate Captain\"]'); return !!w && w.textContent.includes('Mira') && !!w.querySelector('button')"))
     box_ = d.find_element(By.CSS_SELECTOR, ".composer textarea"); box_.send_keys("/transform Mira Okafor off"); box_.send_keys(Keys.ENTER); time.sleep(1.2)
