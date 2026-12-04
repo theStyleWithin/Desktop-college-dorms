@@ -227,7 +227,7 @@ function Models({ s, patch, onChanged }: { s: Settings; patch: (p: Partial<Setti
                 const active = pr && !pr.done;
                 const pct = pr && pr.total ? Math.min(100, (pr.downloaded / pr.total) * 100) : 0;
                 return (
-                  <div className="preset" key={p.id}>
+                  <div className="model-row" key={p.id}>
                     <div>
                       <b>{p.label}</b> {hw.recommended === p.id && <span className="chip on">★ recommended</span>}{!p.recommend && <span className="chip" data-testid="preset-community">community</span>} <span className="tok">{p.size_gb} GB</span>
                       <div className="hint">{p.blurb}</div>
@@ -246,7 +246,7 @@ function Models({ s, patch, onChanged }: { s: Settings; patch: (p: Partial<Setti
               <h3 style={{ marginTop: 20 }}>Your model files</h3>
               {models.length === 0 && <p className="hint">None yet. Download one above, or add your own below.</p>}
               {models.map((m) => (
-                <div className="preset" key={m.file}>
+                <div className="model-row" key={m.file}>
                   <div><b>{m.file}</b> <span className="tok">{fmtBytes(m.size)}</span></div>
                   <div className="row">
                     {s.local_model === m.file ? <span className="chip on">In use</span> : <button className="btn sm" onClick={() => patch({ local_model: m.file })}>Use this</button>}
